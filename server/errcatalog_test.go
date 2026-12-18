@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/config"
+	"github.com/Autumn-27/PurpleSpider/config"
 )
 
 // TestErrCatalogFormatVerbsMatch pins that translated API error templates keep the

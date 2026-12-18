@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/PurpleSpider/agent"
+	"github.com/Autumn-27/PurpleSpider/db"
+	"github.com/Autumn-27/PurpleSpider/intercept"
 	actool "github.com/Autumn-27/norma/tool"
 )
 

@@ -13,10 +13,9 @@ import (
 // Repo 是发布源。写死而不是做成配置项：更新源可配等于给任何能改配置的人一条
 // 远程代码执行通道，对一个渗透测试平台来说这个口子开不得。
 //
-// Autumn-27/artex 已不可达（GitHub 返回 404），自更新链路因此一直是坏的。
-// 本仓库自身的发行版发布在 jiwoochris/artex-global，与 docker-compose.yml 里
-// 的镜像源一致；这里改为指向它。
-const Repo = "jiwoochris/artex-global"
+// 本仓库自身的发行版发布在 malayamanas/PurpleSpider-global，与 docker-compose.yml 里
+// 的镜像源一致。
+const Repo = "malayamanas/PurpleSpider-global"
 
 // latestURL 是 GitHub 的"最新正式版"接口。它会自动跳过 prerelease 和 draft。
 const latestURL = "https://api.github.com/repos/" + Repo + "/releases/latest"
@@ -98,7 +97,7 @@ func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "artex-selfupdate")
+	req.Header.Set("User-Agent", "PurpleSpider-selfupdate")
 
 	resp, err := c.Do(req)
 	if err != nil {
@@ -127,9 +126,9 @@ func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
 }
 
 // AssetName 返回当前平台对应的发布包名，与 build.sh 的 package_binary 保持一致：
-// artex-<版本>-<os>-<arch>.zip（版本号不带 v 前缀）。
+// PurpleSpider-<版本>-<os>-<arch>.zip（版本号不带 v 前缀）。
 func AssetName(tag, goos, goarch string) string {
-	return fmt.Sprintf("artex-%s-%s-%s.zip", strings.TrimPrefix(tag, "v"), goos, goarch)
+	return fmt.Sprintf("PurpleSpider-%s-%s-%s.zip", strings.TrimPrefix(tag, "v"), goos, goarch)
 }
 
 // FindAsset 在 Release 里按名字找资产。
