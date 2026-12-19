@@ -2,9 +2,9 @@
 
 한국어 · [English](CHANGELOG.en.md) · [中文(원본·상류)](CHANGELOG.zh.md)
 
-이 문서는 ARTEX 글로벌판(이 포크)이 상류 저장소에 더한 변경을 기록합니다. 형식은 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 를 참고합니다.
+이 문서는 PurpleSpider 글로벌판(이 포크)이 상류 저장소에 더한 변경을 기록합니다. 형식은 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 를 참고합니다.
 
-상류 ARTEX 프로젝트의 버전별 릴리스 이력(0.3.x 이하)과 기여자 목록은 원본 중국어 그대로 [`CHANGELOG.zh.md`](CHANGELOG.zh.md) 에 보존했습니다. 상류 변경과 대조하기 쉽도록 `README.zh.md` 와 같은 방식으로 원문을 그대로 남깁니다. 각 변경의 자세한 내용과 근거는 저장소 커밋 이력에서 확인할 수 있습니다.
+상류 PurpleSpider 프로젝트의 버전별 릴리스 이력(0.3.x 이하)과 기여자 목록은 원본 중국어 그대로 [`CHANGELOG.zh.md`](CHANGELOG.zh.md) 에 보존했습니다. 상류 변경과 대조하기 쉽도록 `README.zh.md` 와 같은 방식으로 원문을 그대로 남깁니다. 각 변경의 자세한 내용과 근거는 저장소 커밋 이력에서 확인할 수 있습니다.
 
 ## [Unreleased]
 
@@ -19,15 +19,15 @@
 
 - 작업 보고서 로딩 실패를 빈 보고서와 구분하고 다시 시도 버튼을 제공합니다. 작업을 전환하면 이전 요청의 늦은 응답이 새 보고서를 덮어쓰지 않습니다.
 
-## [0.3.15-global.1] · 2026-10-14 · ARTEX-global 전환 릴리스
+## [0.3.15-global.1] · 2026-10-14 · PurpleSpider-global 전환 릴리스
 
-한국어판(`0.3.15-ko.1`)을 전 세계 방어자·연구자용 다국어판 ARTEX-global 로 전환한 릴리스입니다. 상류 ARTEX 0.3.15 를 바탕으로 하며, 에이전트 기능은 바꾸지 않았습니다.
+한국어판(`0.3.15-ko.1`)을 전 세계 방어자·연구자용 다국어판 PurpleSpider-global 로 전환한 릴리스입니다. 상류 PurpleSpider 0.3.15 를 바탕으로 하며, 에이전트 기능은 바꾸지 않았습니다.
 
-### 정체성 · 다국어 (ARTEX-global 전환)
+### 정체성 · 다국어 (PurpleSpider-global 전환)
 
-- **ARTEX 한국어판을 ARTEX 글로벌판으로 전환했습니다.** 정체성을 특정 지역판이 아니라 전 세계 방어자·연구자가 접근하는 다국어판으로 바꿉니다. 에이전트의 기능은 바꾸지 않고 다국어화·문서 범위만 손댔습니다.
+- **PurpleSpider 한국어판을 PurpleSpider 글로벌판으로 전환했습니다.** 정체성을 특정 지역판이 아니라 전 세계 방어자·연구자가 접근하는 다국어판으로 바꿉니다. 에이전트의 기능은 바꾸지 않고 다국어화·문서 범위만 손댔습니다.
   - **기본 언어를 한국어에서 영어로 바꿨습니다.** 사용자에게 보이는 출력의 기본값을 영어로 두고(설정 계층 `config.DefaultLanguage`, 웹 `DEFAULT_LOCALE`, `config.example.json`, `.env.example` 주석), 한국어·중국어·스페인어는 설정 화면에서 전환합니다. 에이전트 패키지 단독 테스트의 폴백(`agent.defaultOutputLang`)과 한국어 골든 테스트는 그대로 두어 회귀를 막았습니다.
-  - **정체성 문구를 글로벌판으로 다시 썼습니다.** README(한국어·영어·중국어)·CONTRIBUTING·SECURITY·메인테이너 런북·이슈/PR 템플릿의 "한국어판" 표기를 "글로벌판"으로 바꾸고, 영어 README 의 "왜 한국어판인가" 절과 그 앵커(`#why-a-korean-edition` → `#why-a-global-edition`)를 함께 고쳤습니다. 저장소 슬러그와 이미지 경로는 이 릴리스의 아래 '저장소 리네임' 항목에서 함께 `artex-global` 로 바꿨습니다.
+  - **정체성 문구를 글로벌판으로 다시 썼습니다.** README(한국어·영어·중국어)·CONTRIBUTING·SECURITY·메인테이너 런북·이슈/PR 템플릿의 "한국어판" 표기를 "글로벌판"으로 바꾸고, 영어 README 의 "왜 한국어판인가" 절과 그 앵커(`#why-a-korean-edition` → `#why-a-global-edition`)를 함께 고쳤습니다. 저장소 슬러그와 이미지 경로는 이 릴리스의 아래 '저장소 리네임' 항목에서 함께 `PurpleSpider-global` 로 바꿨습니다.
 
 ### 첫 화면·스크린샷 영어화
 
@@ -50,11 +50,11 @@
 
 ### 보안
 
-- **#22 인증 하드닝의 빈틈을 메웠습니다.** 비밀번호 해시 읽기 오류가 토큰 검증과 기동 시 첫 실행 처리에서는 여전히 "비밀번호 없음"으로 접혀, 빈 해시가 캐시되었습니다. 이제 읽기 실패 시 토큰 검증은 거부하고, 기동 시에는 환경 변수 초기화·설정 토큰 발급을 건너뜁니다. `ARTEX_ADMIN_PASSWORD` 초기화도 `InsertSettingIfAbsent` 로 한 번만 저장하고 72바이트 상한을 검사합니다. `/setup` 화면은 상태를 확인하지 못하면 초기화 폼 대신 다시 시도 안내를 띄웁니다(상류 #197 의 화면 변경).
+- **#22 인증 하드닝의 빈틈을 메웠습니다.** 비밀번호 해시 읽기 오류가 토큰 검증과 기동 시 첫 실행 처리에서는 여전히 "비밀번호 없음"으로 접혀, 빈 해시가 캐시되었습니다. 이제 읽기 실패 시 토큰 검증은 거부하고, 기동 시에는 환경 변수 초기화·설정 토큰 발급을 건너뜁니다. `PurpleSpider_ADMIN_PASSWORD` 초기화도 `InsertSettingIfAbsent` 로 한 번만 저장하고 72바이트 상한을 검사합니다. `/setup` 화면은 상태를 확인하지 못하면 초기화 폼 대신 다시 시도 안내를 띄웁니다(상류 #197 의 화면 변경).
 
 ## [0.3.15-ko.1] · 2026-10-12 · 한국어판 첫 릴리스
 
-상류 ARTEX 0.3.15 를 바탕으로 한 한국어판의 첫 릴리스입니다.
+상류 PurpleSpider 0.3.15 를 바탕으로 한 한국어판의 첫 릴리스입니다.
 
 ### 배포
 
@@ -62,15 +62,15 @@
 
 ### 보안
 
-- **첫 실행 관리자 계정의 원격 선점을 막았습니다.** 비밀번호가 아직 없는 인스턴스는 `POST /api/auth/init` 을 인증 없이 받아, 포트에 먼저 닿은 누구나 관리자 비밀번호를 정하고 JWT 를 받을 수 있었습니다(비공개 제보: Dangel). 이제 기동 시 서버 콘솔에만 출력되는 설정 토큰(`setup_token`)이 맞아야 초기화되고, 틀린 시도는 횟수 제한에 걸립니다. 무인 배포용으로 `ARTEX_SETUP_TOKEN`·`ARTEX_ADMIN_PASSWORD` 환경 변수를 추가했고, `/setup` 화면에 토큰 입력란을 넣었습니다.
-- **기본 바인딩을 127.0.0.1 로 바꿨습니다.** `artex -addr` 기본값이 `:8787` 에서 `127.0.0.1:8787` 로, `docker-compose.yml` 의 8787 게시가 `${ARTEX_BIND:-127.0.0.1}` 로 바뀝니다. 다른 기기에서 접속하던 배포는 `-addr :8787` 또는 `.env` 의 `ARTEX_BIND=0.0.0.0` 을 지정해야 합니다. 비밀번호 없이 루프백이 아닌 주소에 바인딩하면 기동 로그에 경고가 찍힙니다.
+- **첫 실행 관리자 계정의 원격 선점을 막았습니다.** 비밀번호가 아직 없는 인스턴스는 `POST /api/auth/init` 을 인증 없이 받아, 포트에 먼저 닿은 누구나 관리자 비밀번호를 정하고 JWT 를 받을 수 있었습니다(비공개 제보: Dangel). 이제 기동 시 서버 콘솔에만 출력되는 설정 토큰(`setup_token`)이 맞아야 초기화되고, 틀린 시도는 횟수 제한에 걸립니다. 무인 배포용으로 `PurpleSpider_SETUP_TOKEN`·`PurpleSpider_ADMIN_PASSWORD` 환경 변수를 추가했고, `/setup` 화면에 토큰 입력란을 넣었습니다.
+- **기본 바인딩을 127.0.0.1 로 바꿨습니다.** `PurpleSpider -addr` 기본값이 `:8787` 에서 `127.0.0.1:8787` 로, `docker-compose.yml` 의 8787 게시가 `${PurpleSpider_BIND:-127.0.0.1}` 로 바뀝니다. 다른 기기에서 접속하던 배포는 `-addr :8787` 또는 `.env` 의 `PurpleSpider_BIND=0.0.0.0` 을 지정해야 합니다. 비밀번호 없이 루프백이 아닌 주소에 바인딩하면 기동 로그에 경고가 찍힙니다.
 - **비밀번호를 바꾸면 기존 토큰이 모두 무효화됩니다.** JWT 서명 키를 비밀번호 해시에서 파생해, 화면 변경·`reset-password.sh`·DB 직접 수정 어느 경로든 이전 세션이 끊깁니다. 업그레이드 직후에도 한 번 다시 로그인해야 합니다. 비밀번호 변경 응답에 새 토큰이 실려 현재 브라우저 세션은 이어집니다.
-- **CORS 전면 허용을 허용 목록으로 바꿨습니다.** `Access-Control-Allow-Origin: *` 대신 `ARTEX_CORS_ORIGINS` 에 적힌 출처(기본값은 `next dev` 의 `http://localhost:5173`)에만 헤더를 줍니다. 서버 측 최소 비밀번호 길이(8자) 검사와 초기화·로그인 실패 로그(클라이언트 주소 포함)도 함께 추가했습니다.
-- **상류 ARTEX 0.3.15 의 인증 하드닝을 이식했습니다.** 비밀번호 관련 설정 읽기가 실패하면 이제 `initialized:false` 로 포장하지 않고 503 으로 닫습니다(`authStatus`·`authInit`·`authLogin`·비밀번호 변경). 최초 비밀번호 설정은 `INSERT ... ON CONFLICT DO NOTHING`([`db.InsertSettingIfAbsent`](db/settings.go))으로 원자화해, 읽기 검사가 흔들려도 기본키 제약이 기존 값을 지킵니다. 72바이트를 넘는 비밀번호는 500 대신 400 으로 거부하고, 데이터베이스 커넥션 풀 상한(32)을 두어 `too many clients` 오류가 fail-open 판단을 흔드는 경로를 줄였습니다. 상류 커밋 `a951e4a`(0.3.15)에 맞춰 이식했으며, 이 포크에는 PR #20 과 겹치지 않는 부분만 더했습니다.
+- **CORS 전면 허용을 허용 목록으로 바꿨습니다.** `Access-Control-Allow-Origin: *` 대신 `PurpleSpider_CORS_ORIGINS` 에 적힌 출처(기본값은 `next dev` 의 `http://localhost:5173`)에만 헤더를 줍니다. 서버 측 최소 비밀번호 길이(8자) 검사와 초기화·로그인 실패 로그(클라이언트 주소 포함)도 함께 추가했습니다.
+- **상류 PurpleSpider 0.3.15 의 인증 하드닝을 이식했습니다.** 비밀번호 관련 설정 읽기가 실패하면 이제 `initialized:false` 로 포장하지 않고 503 으로 닫습니다(`authStatus`·`authInit`·`authLogin`·비밀번호 변경). 최초 비밀번호 설정은 `INSERT ... ON CONFLICT DO NOTHING`([`db.InsertSettingIfAbsent`](db/settings.go))으로 원자화해, 읽기 검사가 흔들려도 기본키 제약이 기존 값을 지킵니다. 72바이트를 넘는 비밀번호는 500 대신 400 으로 거부하고, 데이터베이스 커넥션 풀 상한(32)을 두어 `too many clients` 오류가 fail-open 판단을 흔드는 경로를 줄였습니다. 상류 커밋 `a951e4a`(0.3.15)에 맞춰 이식했으며, 이 포크에는 PR #20 과 겹치지 않는 부분만 더했습니다.
 
 ### 현지화 (i18n)
 
-- **영어·중국어·스페인어 전환을 추가했습니다.** 기본 언어는 그대로 한국어이고, 설정 화면의 "표시 언어"에서 고르면 웹 UI(`web/messages/{ko,en,zh,es}.json`)와 에이전트가 쓰는 리포트·요약·대화 응답, 서버 오류 메시지·상태 라벨이 함께 바뀝니다. 운영자 콘솔 로그와 서버 기본값은 `ARTEX_LANG`(또는 설정 파일의 `language`)으로 정합니다. 에이전트의 행동 지침 본문은 이번에도 원문 그대로 둡니다.
+- **영어·중국어·스페인어 전환을 추가했습니다.** 기본 언어는 그대로 한국어이고, 설정 화면의 "표시 언어"에서 고르면 웹 UI(`web/messages/{ko,en,zh,es}.json`)와 에이전트가 쓰는 리포트·요약·대화 응답, 서버 오류 메시지·상태 라벨이 함께 바뀝니다. 운영자 콘솔 로그와 서버 기본값은 `PurpleSpider_LANG`(또는 설정 파일의 `language`)으로 정합니다. 에이전트의 행동 지침 본문은 이번에도 원문 그대로 둡니다.
 - **사용자 노출 출력을 한국어로 강제했습니다.** 벤치마크된 에이전트의 행동 지침 본문(두뇌)은 성능 보존을 위해 원문 그대로 두고, 코드 고정 세그먼트(`langDirective`)로 사용자에게 보이는 산출물(취약점 리포트, 사실 요약, 최종 요약, 채팅 응답)만 한국어로 작성하도록 지시합니다. 명령·페이로드·코드·로그 원문은 원본을 보존합니다.
 - **웹 UI 를 한국어로 옮겼습니다.** Next App Router 에 `next-intl` 을 도입하고 문자열을 `web/messages/ko.json` 과 `web/messages/zh.json` 으로 분리했습니다. 원본 중국어는 `zh.json` 에 보존해 상류 업데이트와 대조합니다. 대시보드·취약점·대화·알림 발송·가로채기·LLM 설정 등 화면 문자열을 한국어로 옮겼습니다.
 - **서버 API 의 사용자 노출 오류·응답을 한국어로 옮겼습니다.** 브라우저로 돌아가는 HTTP 오류·응답 문구를 한국어로 교체했습니다. 단 에이전트 두뇌의 입력으로 되먹여지는 문구는 벤치마크 드리프트를 막기 위해 원문을 유지했고, 그 판정 근거는 저장소 작업 문서에 기록했습니다.
@@ -81,7 +81,7 @@
 - **방어·탐지 가이드를 추가했습니다.** 자율 AI 공격이 기존 스캐너와 무엇이 다른가, 방어자가 관측할 수 있는 지문(IoC), 진입점과 하드닝, 탐지 규칙, 사고 대응을 정리한 한국어 가이드([`docs/defense-ko.md`](docs/defense-ko.md))와 같은 내용의 영어판([`docs/defense-en.md`](docs/defense-en.md))을 두었습니다.
 - **배포용 탐지 규칙을 제공합니다.** 가이드의 지문을 바로 쓸 수 있는 규칙으로 옮겼습니다. 호스트·로그 계층은 [Sigma](https://sigmahq.io) 원자·상관 규칙([`detections/sigma/`](detections/sigma/)), 네트워크 계층은 enrich 프로브와 norma SDK WebFetch 의 User-Agent 를 겨냥한 [Suricata](https://suricata.io) 규칙([`detections/suricata/`](detections/suricata/))으로 담았습니다.
 - **ATT&CK 커버리지를 가시화했습니다.** 규칙이 태깅하는 기법을 MITRE ATT&CK Navigator 레이어([`detections/attack/`](detections/attack/))로 정리했습니다.
-- **기계 판독 침해지표(IoC)를 표준 형식으로 제공합니다.** ARTEX 가 내보내는 고유 지문을 한 파일로 모은 CSV([`detections/indicators/artex_indicators.csv`](detections/indicators/artex_indicators.csv))와, 같은 지표를 위협 인텔리전스 플랫폼에 바로 가져올 수 있는 MISP 이벤트([`detections/indicators/artex_indicators.misp.json`](detections/indicators/artex_indicators.misp.json))로 담았습니다. 규칙이 받쳐 주는 지표는 `to_ids` 로, 호스트 포렌식 포트는 분류용 단서로 구분해 표기합니다.
+- **기계 판독 침해지표(IoC)를 표준 형식으로 제공합니다.** PurpleSpider 가 내보내는 고유 지문을 한 파일로 모은 CSV([`detections/indicators/PurpleSpider_indicators.csv`](detections/indicators/PurpleSpider_indicators.csv))와, 같은 지표를 위협 인텔리전스 플랫폼에 바로 가져올 수 있는 MISP 이벤트([`detections/indicators/PurpleSpider_indicators.misp.json`](detections/indicators/PurpleSpider_indicators.misp.json))로 담았습니다. 규칙이 받쳐 주는 지표는 `to_ids` 로, 호스트 포렌식 포트는 분류용 단서로 구분해 표기합니다.
 - **재현 가능한 탐지 테스트를 붙였습니다.** 규칙을 실제로 돌려 증명하는 테스트 여덟 종(Sigma 구조·컴파일 검증, Sigma 실시간 이벤트 매칭, 백엔드 이식성, SigmaHQ 관례 린트, Suricata 로드·발화, ATT&CK 레이어 정합, 지표-소스 일치, MISP 내보내기 ↔ CSV 동기화)과 이를 한 번에 돌리는 일괄 러너·pre-commit 예시를 추가하고 CI 머지 게이트로 연결했습니다. Sigma 실시간 이벤트 매칭은 규칙이 컴파일될 뿐 아니라 악성 샘플 이벤트에는 실제로 발화하고 정상 이벤트에는 침묵하는지까지 원자·상관 규칙 모두에서 확인합니다.
 
 ### 저장소 정비
@@ -96,4 +96,4 @@
 
 ---
 
-상류 ARTEX 프로젝트의 버전별 릴리스 이력과 기여자 목록은 [`CHANGELOG.zh.md`](CHANGELOG.zh.md) 에서 원문 그대로 볼 수 있습니다.
+상류 PurpleSpider 프로젝트의 버전별 릴리스 이력과 기여자 목록은 [`CHANGELOG.zh.md`](CHANGELOG.zh.md) 에서 원문 그대로 볼 수 있습니다.
