@@ -38,7 +38,7 @@ for plugin in splunk elasticsearch loki kusto; do
 done
 
 ENRICH='PurpleSpider-enrich/1.0'
-ATOMICS='/sigma/PurpleSpider_enrich_user_agent.yml /sigma/PurpleSpider_selfupdate_egress.yml /sigma/PurpleSpider_guard_audit_framing.yml /sigma/PurpleSpider_recording_proxy_ca.yml /sigma/destructive_command_hunting.yml'
+ATOMICS='/sigma/purplespider_enrich_user_agent.yml /sigma/purplespider_selfupdate_egress.yml /sigma/purplespider_guard_audit_framing.yml /sigma/purplespider_recording_proxy_ca.yml /sigma/destructive_command_hunting.yml'
 
 fail=0
 note() { printf '  %s\n' "$1"; }

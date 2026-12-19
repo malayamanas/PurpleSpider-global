@@ -36,22 +36,22 @@ fully covered". The score is deliberately honest about detection strength:
 Eight techniques across six tactics. Each maps to the rule(s) that tag it:
 
 - **Reconnaissance — T1595 (Active Scanning), T1592 (Gather Victim Host Information).**
-  [`sigma/PurpleSpider_enrich_user_agent.yml`](../sigma/PurpleSpider_enrich_user_agent.yml),
-  [`sigma/correlation/PurpleSpider_enrich_scan_velocity.yml`](../sigma/correlation/PurpleSpider_enrich_scan_velocity.yml),
-  [`sigma/correlation/PurpleSpider_enrich_fanout.yml`](../sigma/correlation/PurpleSpider_enrich_fanout.yml), and the
+  [`sigma/purplespider_enrich_user_agent.yml`](../sigma/purplespider_enrich_user_agent.yml),
+  [`sigma/correlation/purplespider_enrich_scan_velocity.yml`](../sigma/correlation/purplespider_enrich_scan_velocity.yml),
+  [`sigma/correlation/purplespider_enrich_fanout.yml`](../sigma/correlation/purplespider_enrich_fanout.yml), and the
   [Suricata rules](../suricata/PurpleSpider.rules) (sid 1000001 / 1000002).
 - **Command and Control — T1105 (Ingress Tool Transfer).**
-  [`sigma/PurpleSpider_selfupdate_egress.yml`](../sigma/PurpleSpider_selfupdate_egress.yml).
+  [`sigma/purplespider_selfupdate_egress.yml`](../sigma/purplespider_selfupdate_egress.yml).
 - **Execution — T1059 (Command and Scripting Interpreter).**
-  [`sigma/PurpleSpider_guard_audit_framing.yml`](../sigma/PurpleSpider_guard_audit_framing.yml),
-  [`sigma/correlation/PurpleSpider_guard_block_burst.yml`](../sigma/correlation/PurpleSpider_guard_block_burst.yml),
-  [`sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml`](../sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml).
+  [`sigma/purplespider_guard_audit_framing.yml`](../sigma/purplespider_guard_audit_framing.yml),
+  [`sigma/correlation/purplespider_guard_block_burst.yml`](../sigma/correlation/purplespider_guard_block_burst.yml),
+  [`sigma/correlation/purplespider_guard_marker_then_destructive.yml`](../sigma/correlation/purplespider_guard_marker_then_destructive.yml).
 - **Impact — T1485 (Data Destruction), T1561.002 (Disk Wipe: Disk Structure Wipe), T1489 (Service Stop).**
   [`sigma/destructive_command_hunting.yml`](../sigma/destructive_command_hunting.yml), with T1485 also
   reinforced by
-  [`sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml`](../sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml).
+  [`sigma/correlation/purplespider_guard_marker_then_destructive.yml`](../sigma/correlation/purplespider_guard_marker_then_destructive.yml).
 - **Credential Access / Collection — T1557 (Adversary-in-the-Middle).**
-  [`sigma/PurpleSpider_recording_proxy_ca.yml`](../sigma/PurpleSpider_recording_proxy_ca.yml) — the MITM root-CA artifact
+  [`sigma/purplespider_recording_proxy_ca.yml`](../sigma/purplespider_recording_proxy_ca.yml) — the MITM root-CA artifact
   PurpleSpider's embedded traffic recorder installs (`traffic/traffic.go`) to decrypt and log the worker tools'
   traffic. A host/forensic hunting lead.
 

@@ -10,17 +10,17 @@
 
 ## 원자(atomic) 규칙
 
-- **`sigma/PurpleSpider_enrich_user_agent.yml`**: PurpleSpider 자산 보강(`enrich/enrich.go`)이 보내는 인바운드
+- **`sigma/purplespider_enrich_user_agent.yml`**: PurpleSpider 자산 보강(`enrich/enrich.go`)이 보내는 인바운드
   `PurpleSpider-enrich/1.0` User-Agent 입니다. 대상 측에서 관측하는 보조 지표입니다. `level: high`.
-- **`sigma/PurpleSpider_selfupdate_egress.yml`**: 자가 업데이트 루틴(`selfupdate/github.go`)이 내보내는
+- **`sigma/purplespider_selfupdate_egress.yml`**: 자가 업데이트 루틴(`selfupdate/github.go`)이 내보내는
   아웃바운드 `PurpleSpider-selfupdate` User-Agent 입니다. 호스트·포렌식 관점의 송신(egress) 지표입니다.
   `level: medium`.
-- **`sigma/PurpleSpider_guard_audit_framing.yml`**: 도구 호출이 차단될 때 감사 로그에 기록되는 플랫폼
+- **`sigma/purplespider_guard_audit_framing.yml`**: 도구 호출이 차단될 때 감사 로그에 기록되는 플랫폼
   가드 통제 마커(`guard/guard.go`)입니다. 호스트·포렌식 지표입니다. `level: high`.
 - **`sigma/destructive_command_hunting.yml`**: PurpleSpider 가드의 기본 차단 목록(`db/db.go` 시드)을
   그대로 반영한 파괴적 셸·DB 명령입니다. PurpleSpider 고유 시그니처가 아니라 일반적인 헌팅 단서입니다.
   `level: medium`.
-- **`sigma/PurpleSpider_recording_proxy_ca.yml`**: 기록용 프록시가 `_ca/mitmproxy-ca-cert.pem` 배치로
+- **`sigma/purplespider_recording_proxy_ca.yml`**: 기록용 프록시가 `_ca/mitmproxy-ca-cert.pem` 배치로
   생성하는 MITM CA 인증서 파일(`traffic/traffic.go`)입니다. 호스트·포렌식 아티팩트이며, 파일명
   자체는 단독 실행한 mitmproxy 와 공유되므로 헌팅 단서로 다룹니다. `level: medium`.
 
@@ -31,16 +31,16 @@
 위 원자 규칙을 `id` 로 참조하므로, 참조를 풀려면 단일 상관 파일이 아니라 `sigma/` 트리 전체를
 변환해야 합니다(아래 참조).
 
-- **`sigma/correlation/PurpleSpider_enrich_scan_velocity.yml`**: 한 출처가 짧은 시간 창 안에서 쏟아내는
+- **`sigma/correlation/purplespider_enrich_scan_velocity.yml`**: 한 출처가 짧은 시간 창 안에서 쏟아내는
   `PurpleSpider-enrich/1.0` 프로브 묶음입니다(보강은 동시성 4 로 속도 제한 없이 돕니다). 단건 규칙이
   놓치는 속도를 잡습니다. `event_count`, `level: high`.
-- **`sigma/correlation/PurpleSpider_enrich_fanout.yml`**: 한 출처가 보강 User-Agent 를 여러 **서로 다른**
+- **`sigma/correlation/purplespider_enrich_fanout.yml`**: 한 출처가 보강 User-Agent 를 여러 **서로 다른**
   호스트로 실어 나르는 경우입니다. 자산 목록 전체로 기계 속도로 퍼지는 양상으로, 양(volume)만이
   아니라 폭(breadth)이 단서입니다. `value_count`, `level: high`.
-- **`sigma/correlation/PurpleSpider_guard_block_burst.yml`**: 한 호스트에서 플랫폼 가드 통제 마커가 반복해
+- **`sigma/correlation/purplespider_guard_block_burst.yml`**: 한 호스트에서 플랫폼 가드 통제 마커가 반복해
   찍히는 경우입니다. 단지 마커를 인용한 문서가 아니라, 돌고 있는 PurpleSpider 실행이 자기 가드를 건드리고
   있다는 신호입니다. `event_count`, `level: high`.
-- **`sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml`**: 한 호스트에서 시간 창 안에 가드
+- **`sigma/correlation/purplespider_guard_marker_then_destructive.yml`**: 한 호스트에서 시간 창 안에 가드
   마커와 파괴적 명령이 함께 나타나는 경우입니다(방어 가이드 §4.2, 다단계). PurpleSpider 고유 마커를, 그
   자체로는 일반적인 파괴 명령 신호와 결합해 특이도를 높입니다. `temporal`, `level: high`.
 
@@ -208,7 +208,7 @@ sigma check --validation-config detections/tests/sigma_lint/validators.yml detec
 
 # 대상 질의 언어로 컴파일, 예: Splunk
 sigma plugin install splunk
-sigma convert -t splunk --without-pipeline detections/sigma/PurpleSpider_enrich_user_agent.yml
+sigma convert -t splunk --without-pipeline detections/sigma/purplespider_enrich_user_agent.yml
 
 # 상관 규칙이 id 로 참조하는 원자 규칙을 풀 수 있도록 트리 전체를 변환
 sigma convert -t splunk --without-pipeline detections/sigma/
@@ -238,10 +238,10 @@ sigma convert -t splunk --without-pipeline detections/sigma/
 # 원자 규칙만, 예: Microsoft Sentinel / Defender (kusto 백엔드)
 sigma plugin install kusto
 sigma convert -t kusto --without-pipeline \
-  detections/sigma/PurpleSpider_enrich_user_agent.yml \
-  detections/sigma/PurpleSpider_selfupdate_egress.yml \
-  detections/sigma/PurpleSpider_guard_audit_framing.yml \
-  detections/sigma/PurpleSpider_recording_proxy_ca.yml \
+  detections/sigma/purplespider_enrich_user_agent.yml \
+  detections/sigma/purplespider_selfupdate_egress.yml \
+  detections/sigma/purplespider_guard_audit_framing.yml \
+  detections/sigma/purplespider_recording_proxy_ca.yml \
   detections/sigma/destructive_command_hunting.yml
 ```
 

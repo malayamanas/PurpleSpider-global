@@ -67,7 +67,7 @@ INDICATORS = [
         "label": "enrichment prober User-Agent",
         "value": "PurpleSpider-enrich/1.0",
         "sources": ["enrich/enrich.go"],
-        "rules": ["detections/sigma/PurpleSpider_enrich_user_agent.yml"],
+        "rules": ["detections/sigma/purplespider_enrich_user_agent.yml"],
         # Suricata matches the UA by `startswith`, so it pins a prefix of the
         # full value rather than the whole string. (file, prefix)
         "prefix_rules": [("detections/suricata/PurpleSpider.rules", "PurpleSpider-enrich/")],
@@ -76,13 +76,13 @@ INDICATORS = [
         "label": "self-update egress User-Agent",
         "value": "PurpleSpider-selfupdate",
         "sources": ["selfupdate/github.go", "selfupdate/stage.go"],
-        "rules": ["detections/sigma/PurpleSpider_selfupdate_egress.yml"],
+        "rules": ["detections/sigma/purplespider_selfupdate_egress.yml"],
     },
     {
         "label": "platform-guard audit framing marker",
         "value": "【PurpleSpider 平台管控·非目标防御】",
         "sources": ["guard/guard.go"],
-        "rules": ["detections/sigma/PurpleSpider_guard_audit_framing.yml"],
+        "rules": ["detections/sigma/purplespider_guard_audit_framing.yml"],
     },
 ]
 
@@ -303,7 +303,7 @@ print("== 5/5  CI and the pre-commit hook both fire this test on any pinned sour
 # detections/ tree at all).
 WORKFLOW_REL = ".github/workflows/detections.yml"
 PRECOMMIT_REL = ".pre-commit-config.yaml"
-DETECTIONS_SAMPLE = "detections/sigma/PurpleSpider_enrich_user_agent.yml"
+DETECTIONS_SAMPLE = "detections/sigma/purplespider_enrich_user_agent.yml"
 needed_sources = set()
 for ind in INDICATORS:
     needed_sources.update(ind["sources"])

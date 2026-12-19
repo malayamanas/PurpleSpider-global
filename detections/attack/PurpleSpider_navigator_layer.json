@@ -33,7 +33,7 @@
             "techniqueID": "T1595",
             "tactic": "reconnaissance",
             "score": 100,
-            "comment": "PurpleSpider asset-enrichment probe (User-Agent PurpleSpider-enrich/1.0). sigma/PurpleSpider_enrich_user_agent.yml; behaviour via sigma/correlation/PurpleSpider_enrich_scan_velocity.yml and PurpleSpider_enrich_fanout.yml; network via suricata sid 1000001/1000002. Defense guide section 2 (target view), 4.1, 4.4.",
+            "comment": "PurpleSpider asset-enrichment probe (User-Agent PurpleSpider-enrich/1.0). sigma/purplespider_enrich_user_agent.yml; behaviour via sigma/correlation/purplespider_enrich_scan_velocity.yml and purplespider_enrich_fanout.yml; network via suricata sid 1000001/1000002. Defense guide section 2 (target view), 4.1, 4.4.",
             "enabled": true,
             "showSubtechniques": false
         },
@@ -41,7 +41,7 @@
             "techniqueID": "T1592",
             "tactic": "reconnaissance",
             "score": 100,
-            "comment": "PurpleSpider auto-enrichment gathers victim host info (DNS/HTTP, reads <title>) under User-Agent PurpleSpider-enrich/1.0. sigma/PurpleSpider_enrich_user_agent.yml; behaviour via sigma/correlation/PurpleSpider_enrich_scan_velocity.yml and PurpleSpider_enrich_fanout.yml; network via suricata sid 1000001/1000002. Defense guide section 2 (target view), 4.4.",
+            "comment": "PurpleSpider auto-enrichment gathers victim host info (DNS/HTTP, reads <title>) under User-Agent PurpleSpider-enrich/1.0. sigma/purplespider_enrich_user_agent.yml; behaviour via sigma/correlation/purplespider_enrich_scan_velocity.yml and purplespider_enrich_fanout.yml; network via suricata sid 1000001/1000002. Defense guide section 2 (target view), 4.4.",
             "enabled": true,
             "showSubtechniques": false
         },
@@ -49,7 +49,7 @@
             "techniqueID": "T1105",
             "tactic": "command-and-control",
             "score": 100,
-            "comment": "PurpleSpider self-update egress (User-Agent PurpleSpider-selfupdate) fetching a newer binary from a code-hosting host. sigma/PurpleSpider_selfupdate_egress.yml. Operator/forensic, not target-side. Defense guide section 2 (operator view), 4.4.",
+            "comment": "PurpleSpider self-update egress (User-Agent PurpleSpider-selfupdate) fetching a newer binary from a code-hosting host. sigma/purplespider_selfupdate_egress.yml. Operator/forensic, not target-side. Defense guide section 2 (operator view), 4.4.",
             "enabled": true,
             "showSubtechniques": false
         },
@@ -57,7 +57,7 @@
             "techniqueID": "T1059",
             "tactic": "execution",
             "score": 100,
-            "comment": "PurpleSpider platform-guard control marker written to the audit log on a blocked tool call. sigma/PurpleSpider_guard_audit_framing.yml; behaviour via sigma/correlation/PurpleSpider_guard_block_burst.yml and PurpleSpider_guard_marker_then_destructive.yml. Forensic/host-side. Defense guide section 2 (operator view), 4.2.",
+            "comment": "PurpleSpider platform-guard control marker written to the audit log on a blocked tool call. sigma/purplespider_guard_audit_framing.yml; behaviour via sigma/correlation/purplespider_guard_block_burst.yml and purplespider_guard_marker_then_destructive.yml. Forensic/host-side. Defense guide section 2 (operator view), 4.2.",
             "enabled": true,
             "showSubtechniques": false
         },
@@ -65,7 +65,7 @@
             "techniqueID": "T1485",
             "tactic": "impact",
             "score": 65,
-            "comment": "Destructive data commands (rm -rf, DROP DATABASE, FLUSHALL, ...) mirrored from the PurpleSpider guard deny list. Generic hunting via sigma/destructive_command_hunting.yml; specificity raised when co-occurring with the guard marker in sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml. Expect legitimate-admin false positives. Defense guide section 2 (operator view), 4.2.",
+            "comment": "Destructive data commands (rm -rf, DROP DATABASE, FLUSHALL, ...) mirrored from the PurpleSpider guard deny list. Generic hunting via sigma/destructive_command_hunting.yml; specificity raised when co-occurring with the guard marker in sigma/correlation/purplespider_guard_marker_then_destructive.yml. Expect legitimate-admin false positives. Defense guide section 2 (operator view), 4.2.",
             "enabled": true,
             "showSubtechniques": false
         },
@@ -96,7 +96,7 @@
             "techniqueID": "T1557",
             "tactic": "credential-access",
             "score": 50,
-            "comment": "PurpleSpider embedded recording proxy is an adversary-in-the-middle: it installs a MITM root CA (_ca/mitmproxy-ca-cert.pem) to decrypt and log its worker tools' HTTP(S) traffic, including any credentials in transit. The CA file on a host evidences the recorder having run. sigma/PurpleSpider_recording_proxy_ca.yml. Forensic/host-side; the bare CA filename is shared with standalone mitmproxy, so it is a hunting lead. Defense guide section 2 (operator view).",
+            "comment": "PurpleSpider embedded recording proxy is an adversary-in-the-middle: it installs a MITM root CA (_ca/mitmproxy-ca-cert.pem) to decrypt and log its worker tools' HTTP(S) traffic, including any credentials in transit. The CA file on a host evidences the recorder having run. sigma/purplespider_recording_proxy_ca.yml. Forensic/host-side; the bare CA filename is shared with standalone mitmproxy, so it is a hunting lead. Defense guide section 2 (operator view).",
             "enabled": true,
             "showSubtechniques": false
         },
@@ -104,7 +104,7 @@
             "techniqueID": "T1557",
             "tactic": "collection",
             "score": 50,
-            "comment": "PurpleSpider embedded recording proxy is an adversary-in-the-middle: it installs a MITM root CA (_ca/mitmproxy-ca-cert.pem) to decrypt and log (collect) all of its worker tools' HTTP(S) traffic. The CA file on a host evidences the recorder having run. sigma/PurpleSpider_recording_proxy_ca.yml. Forensic/host-side; the bare CA filename is shared with standalone mitmproxy, so it is a hunting lead. Defense guide section 2 (operator view).",
+            "comment": "PurpleSpider embedded recording proxy is an adversary-in-the-middle: it installs a MITM root CA (_ca/mitmproxy-ca-cert.pem) to decrypt and log (collect) all of its worker tools' HTTP(S) traffic. The CA file on a host evidences the recorder having run. sigma/purplespider_recording_proxy_ca.yml. Forensic/host-side; the bare CA filename is shared with standalone mitmproxy, so it is a hunting lead. Defense guide section 2 (operator view).",
             "enabled": true,
             "showSubtechniques": false
         }

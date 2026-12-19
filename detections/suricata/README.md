@@ -21,7 +21,7 @@ under [`../sigma/`](../sigma/); the defense guide ([Korean](../../docs/defense-k
   indicator. `classtype: attempted-recon`.
 - **sid 1000002** — `PurpleSpider enrichment prober high-rate enumeration`. The same User-Agent crossing a
   `detection_filter` rate of **30 requests in 300 s per source** — the machine-speed velocity a single-hit
-  rule misses. Mirrors the Sigma correlation `PurpleSpider_enrich_scan_velocity`. `classtype: attempted-recon`.
+  rule misses. Mirrors the Sigma correlation `purplespider_enrich_scan_velocity`. `classtype: attempted-recon`.
 - **sid 1000003** — `PurpleSpider worker WebFetch User-Agent`. An inbound HTTP request whose User-Agent starts with
   `norma/` — the norma SDK's WebFetch tool (`github.com/Autumn-27/norma/tool/webfetch.go`). This UA is hardcoded across all norma
   versions (v0.1.0–v0.4.3, verified) and reaches the target through the recording proxy, which does not
@@ -45,7 +45,7 @@ under [`../sigma/`](../sigma/); the defense guide ([Korean](../../docs/defense-k
 - **Deliberately omitted.** The self-update User-Agent `PurpleSpider-selfupdate` travels over HTTPS to GitHub and is
   not network-observable (TLS SNI alone is too common to alert on). The audit-control marker is an
   operator-side log artifact, not target-facing traffic — detect it with
-  [`../sigma/PurpleSpider_guard_audit_framing.yml`](../sigma/PurpleSpider_guard_audit_framing.yml). The server port `:8787`
+  [`../sigma/purplespider_guard_audit_framing.yml`](../sigma/purplespider_guard_audit_framing.yml). The server port `:8787`
   and recording proxy `127.0.0.1:8788` (`cmd/PurpleSpider/main.go`) are host-forensic (`ss`/`netstat`), not a
   network signature.
 - **One indicator rests on a pinned dependency, not this repository's own source.** The opening line says

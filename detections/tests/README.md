@@ -216,11 +216,11 @@ Expected output (abridged):
 
 ```
   PASS  rule/sample pairing: 5 atomic rules, 5 event files, no orphans
-  PASS  PurpleSpider_enrich_user_agent: 1/1 positive events matched
-  PASS  PurpleSpider_recording_proxy_ca: 2/2 benign events correctly not matched
+  PASS  purplespider_enrich_user_agent: 1/1 positive events matched
+  PASS  purplespider_recording_proxy_ca: 2/2 benign events correctly not matched
   PASS  rule/timeline pairing: 4 correlation rules, 4 timeline files, no orphans
-  PASS  PurpleSpider_enrich_fanout: fired — 20 distinct hosts from one source within the 10-minute window
-  PASS  PurpleSpider_enrich_fanout: quiet — high volume, low breadth: 25 requests from one source but only 4 distinct hosts
+  PASS  purplespider_enrich_fanout: fired — 20 distinct hosts from one source within the 10-minute window
+  PASS  purplespider_enrich_fanout: quiet — high volume, low breadth: 25 requests from one source but only 4 distinct hosts
 RESULT: PASS
 ```
 
@@ -401,7 +401,7 @@ Expected output (abridged):
 
 ```
   PASS  enrichment prober User-Agent: 'PurpleSpider-enrich/1.0' emitted by enrich/enrich.go
-  PASS  detections/sigma/PurpleSpider_enrich_user_agent.yml pins 'PurpleSpider-enrich/1.0'
+  PASS  detections/sigma/purplespider_enrich_user_agent.yml pins 'PurpleSpider-enrich/1.0'
   PASS  'FLUSHALL' present in both db/db.go and detections/sigma/destructive_command_hunting.yml
   PASS  enrich-user-agent: 'PurpleSpider-enrich/1.0' grounded in enrich/enrich.go
   PASS  tested fingerprint 'PurpleSpider-enrich/1.0' is published in the list

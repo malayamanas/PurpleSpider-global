@@ -14,15 +14,15 @@ string or behaviour verified in this repository's source, not inferred.
 
 ## Atomic rules
 
-- **`sigma/PurpleSpider_enrich_user_agent.yml`** — inbound `PurpleSpider-enrich/1.0` User-Agent from PurpleSpider asset
+- **`sigma/purplespider_enrich_user_agent.yml`** — inbound `PurpleSpider-enrich/1.0` User-Agent from PurpleSpider asset
   enrichment (`enrich/enrich.go`). Target-side, supporting indicator. `level: high`.
-- **`sigma/PurpleSpider_selfupdate_egress.yml`** — outbound `PurpleSpider-selfupdate` User-Agent from the self-update
+- **`sigma/purplespider_selfupdate_egress.yml`** — outbound `PurpleSpider-selfupdate` User-Agent from the self-update
   routine (`selfupdate/github.go`). Host/forensic egress indicator. `level: medium`.
-- **`sigma/PurpleSpider_guard_audit_framing.yml`** — the platform-guard control marker written to the audit log
+- **`sigma/purplespider_guard_audit_framing.yml`** — the platform-guard control marker written to the audit log
   on a blocked tool call (`guard/guard.go`). Host/forensic indicator. `level: high`.
 - **`sigma/destructive_command_hunting.yml`** — destructive shell/DB commands mirroring the PurpleSpider guard's
   built-in deny list (`db/db.go` seed). Generic hunting lead, not an PurpleSpider signature. `level: medium`.
-- **`sigma/PurpleSpider_recording_proxy_ca.yml`** — creation of the recording proxy's MITM CA file under the
+- **`sigma/purplespider_recording_proxy_ca.yml`** — creation of the recording proxy's MITM CA file under the
   `_ca/mitmproxy-ca-cert.pem` layout (`traffic/traffic.go`). Host/forensic artifact; the bare filename is
   shared with standalone mitmproxy, so it is a hunting lead. `level: medium`.
 
@@ -33,16 +33,16 @@ Static strings can be changed; behaviour is harder to hide. These Sigma **correl
 (sections 4.1–4.2 and 4.4). Each references an atomic rule above by its `id`, so convert the whole
 `sigma/` tree — not a single correlation file — to resolve the reference (see below).
 
-- **`sigma/correlation/PurpleSpider_enrich_scan_velocity.yml`** — a burst of `PurpleSpider-enrich/1.0` probes from one
+- **`sigma/correlation/purplespider_enrich_scan_velocity.yml`** — a burst of `PurpleSpider-enrich/1.0` probes from one
   source in a short window (enrichment runs at concurrency 4 with no rate limit). The velocity the
   single-request rule misses. `event_count`, `level: high`.
-- **`sigma/correlation/PurpleSpider_enrich_fanout.yml`** — one source carrying the enrichment User-Agent to many
+- **`sigma/correlation/purplespider_enrich_fanout.yml`** — one source carrying the enrichment User-Agent to many
   *distinct* hosts: machine-speed fan-out across an asset list, where breadth (not just volume) is the
   tell. `value_count`, `level: high`.
-- **`sigma/correlation/PurpleSpider_guard_block_burst.yml`** — repeated platform-guard control markers on one
+- **`sigma/correlation/purplespider_guard_block_burst.yml`** — repeated platform-guard control markers on one
   host, i.e. an active PurpleSpider run tripping its guard rather than a document that merely quotes the marker.
   `event_count`, `level: high`.
-- **`sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml`** — the guard marker and a destructive
+- **`sigma/correlation/purplespider_guard_marker_then_destructive.yml`** — the guard marker and a destructive
   command co-occurring on one host within a window (defense guide §4.2, multi-stage). Combining an
   PurpleSpider-specific marker with the otherwise-generic destructive-command signal raises specificity.
   `temporal`, `level: high`.
@@ -216,7 +216,7 @@ sigma check --validation-config detections/tests/sigma_lint/validators.yml detec
 
 # compile to a target query language, e.g. Splunk
 sigma plugin install splunk
-sigma convert -t splunk --without-pipeline detections/sigma/PurpleSpider_enrich_user_agent.yml
+sigma convert -t splunk --without-pipeline detections/sigma/purplespider_enrich_user_agent.yml
 
 # convert the whole tree so the correlation rules can resolve the atomic rules they reference by id
 sigma convert -t splunk --without-pipeline detections/sigma/
@@ -245,10 +245,10 @@ by [`tests/sigma_backends/run.sh`](tests/sigma_backends/run.sh):
 # atomic rules only, e.g. for Microsoft Sentinel / Defender (kusto backend)
 sigma plugin install kusto
 sigma convert -t kusto --without-pipeline \
-  detections/sigma/PurpleSpider_enrich_user_agent.yml \
-  detections/sigma/PurpleSpider_selfupdate_egress.yml \
-  detections/sigma/PurpleSpider_guard_audit_framing.yml \
-  detections/sigma/PurpleSpider_recording_proxy_ca.yml \
+  detections/sigma/purplespider_enrich_user_agent.yml \
+  detections/sigma/purplespider_selfupdate_egress.yml \
+  detections/sigma/purplespider_guard_audit_framing.yml \
+  detections/sigma/purplespider_recording_proxy_ca.yml \
   detections/sigma/destructive_command_hunting.yml
 ```
 

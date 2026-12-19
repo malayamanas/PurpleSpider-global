@@ -16,7 +16,7 @@
 #  - The self-update User-Agent "PurpleSpider-selfupdate" travels over HTTPS to GitHub and is not
 #    network-observable (TLS SNI alone is too common to alert on) - intentionally omitted.
 #  - The audit-control marker is an operator-side log artifact, not target-facing traffic -
-#    detect it with ../sigma/PurpleSpider_guard_audit_framing.yml instead.
+#    detect it with ../sigma/purplespider_guard_audit_framing.yml instead.
 
 alert http any any -> any any (msg:"PurpleSpider enrichment prober User-Agent (PurpleSpider-enrich)"; flow:established,to_server; http.method; content:"GET"; http.user_agent; content:"PurpleSpider-enrich/"; startswith; fast_pattern; classtype:attempted-recon; reference:url,github.com/malayamanas/PurpleSpider-global/tree/main/detections/suricata; metadata:created_at 2026_10_05; sid:1000001; rev:1;)
 

@@ -71,7 +71,7 @@ fi
 # a single-file input. A passing conversion here would mean the reference is
 # decorative; this asserts it is load-bearing.
 if sigma convert -t splunk --without-pipeline \
-     /sigma/correlation/PurpleSpider_enrich_scan_velocity.yml >/dev/null 2>&1; then
+     /sigma/correlation/purplespider_enrich_scan_velocity.yml >/dev/null 2>&1; then
   bad  "a correlation rule converted alone (its base-rule reference is not enforced)"
 else
   pass "correlation rule fails to convert alone — it requires its atomic base rule"

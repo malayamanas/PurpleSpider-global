@@ -23,7 +23,7 @@
         "to_ids": true,
         "disable_correlation": false,
         "value": "PurpleSpider-enrich/1.0",
-        "comment": "PurpleSpider asset-enrichment prober User-Agent (enrich/enrich.go). Target-side. An operator can change it, so absence is not safety. Sigma: PurpleSpider_enrich_user_agent.yml."
+        "comment": "PurpleSpider asset-enrichment prober User-Agent (enrich/enrich.go). Target-side. An operator can change it, so absence is not safety. Sigma: purplespider_enrich_user_agent.yml."
       },
       {
         "uuid": "dbe975a6-0a12-43a7-a8e8-4bd0ba65daea",
@@ -32,7 +32,7 @@
         "to_ids": true,
         "disable_correlation": false,
         "value": "PurpleSpider-selfupdate",
-        "comment": "PurpleSpider self-update egress User-Agent to the release host (selfupdate/github.go, selfupdate/stage.go). Seen in outbound logs from an PurpleSpider host. Sigma: PurpleSpider_selfupdate_egress.yml."
+        "comment": "PurpleSpider self-update egress User-Agent to the release host (selfupdate/github.go, selfupdate/stage.go). Seen in outbound logs from an PurpleSpider host. Sigma: purplespider_selfupdate_egress.yml."
       },
       {
         "uuid": "053cbbbd-c345-49f0-b6e3-1b6f6075a218",
@@ -41,7 +41,7 @@
         "to_ids": true,
         "disable_correlation": false,
         "value": "【PurpleSpider 平台管控·非目标防御】",
-        "comment": "Control-framing prefix PurpleSpider writes to its audit log on a blocked tool call (guard/guard.go). Its presence in audit records supports an PurpleSpider-execution finding. Sigma: PurpleSpider_guard_audit_framing.yml."
+        "comment": "Control-framing prefix PurpleSpider writes to its audit log on a blocked tool call (guard/guard.go). Its presence in audit records supports an PurpleSpider-execution finding. Sigma: purplespider_guard_audit_framing.yml."
       },
       {
         "uuid": "d5fe7761-c297-4e35-acfe-a3a4a5f01f7b",
@@ -68,7 +68,7 @@
         "to_ids": true,
         "disable_correlation": false,
         "value": "mitmproxy-ca-cert.pem",
-        "comment": "MITM CA certificate file the PurpleSpider recording proxy writes on first start (traffic/traffic.go, under <dir>/_ca/); injected into spawned tools via SSL_CERT_FILE/CURL_CA_BUNDLE/REQUESTS_CA_BUNDLE/NODE_EXTRA_CA_CERTS with a loopback HTTP_PROXY. Evidences the recorder having run; the bare filename is shared with standalone mitmproxy, so it is a host-triage lead. Sigma: PurpleSpider_recording_proxy_ca.yml."
+        "comment": "MITM CA certificate file the PurpleSpider recording proxy writes on first start (traffic/traffic.go, under <dir>/_ca/); injected into spawned tools via SSL_CERT_FILE/CURL_CA_BUNDLE/REQUESTS_CA_BUNDLE/NODE_EXTRA_CA_CERTS with a loopback HTTP_PROXY. Evidences the recorder having run; the bare filename is shared with standalone mitmproxy, so it is a host-triage lead. Sigma: purplespider_recording_proxy_ca.yml."
       },
       {
         "uuid": "134f14d2-0af0-4a4b-89bb-805ab5f2b1a7",

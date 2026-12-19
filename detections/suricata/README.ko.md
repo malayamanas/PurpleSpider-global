@@ -15,7 +15,7 @@
   `classtype: attempted-recon`.
 - **sid 1000002**: `PurpleSpider enrichment prober high-rate enumeration`. 같은 User-Agent 가
   `detection_filter` 임계인 **출처당 300초에 30요청** 을 넘는 경우입니다. 단건 규칙이 놓치는, 기계
-  속도로 쏟아내는 빈도입니다. Sigma 상관 규칙 `PurpleSpider_enrich_scan_velocity` 를 반영합니다.
+  속도로 쏟아내는 빈도입니다. Sigma 상관 규칙 `purplespider_enrich_scan_velocity` 를 반영합니다.
   `classtype: attempted-recon`.
 - **sid 1000003**: `PurpleSpider worker WebFetch User-Agent`. User-Agent 가 `norma/` 로 시작하는 인바운드
   HTTP 요청입니다(norma SDK 의 WebFetch 도구 `github.com/Autumn-27/norma/tool/webfetch.go`). 이 UA 는 norma 전 버전
@@ -40,7 +40,7 @@
 - **의도적으로 뺀 것.** 자가 업데이트 User-Agent `PurpleSpider-selfupdate` 는 GitHub 로 HTTPS 를 타고 가므로
   네트워크에서 관측되지 않습니다(TLS SNI 만으로는 경보를 걸기에 너무 흔합니다). 감사 통제 마커는
   대상을 향하는 트래픽이 아니라 운영자 측 로그 산출물이므로,
-  [`../sigma/PurpleSpider_guard_audit_framing.yml`](../sigma/PurpleSpider_guard_audit_framing.yml)로 탐지하십시오.
+  [`../sigma/purplespider_guard_audit_framing.yml`](../sigma/purplespider_guard_audit_framing.yml)로 탐지하십시오.
   서버 포트 `:8787` 과 기록 프록시 `127.0.0.1:8788`(`cmd/PurpleSpider/main.go`)은 네트워크 시그니처가
   아니라 호스트 포렌식용(`ss`·`netstat`)입니다.
 - **지표 하나는 이 저장소의 소스가 아니라 고정된 의존성에 근거합니다.** 맨 위에서 모든 지표가 이 저장소

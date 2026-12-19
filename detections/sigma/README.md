@@ -20,16 +20,16 @@ script — is indexed in [`../README.md`](../README.md).
 
 One rule, one observable fact. Convert them individually or as part of the whole tree.
 
-- **[`PurpleSpider_enrich_user_agent.yml`](PurpleSpider_enrich_user_agent.yml)** — *PurpleSpider Asset Enrichment Probe
+- **[`purplespider_enrich_user_agent.yml`](purplespider_enrich_user_agent.yml)** — *PurpleSpider Asset Enrichment Probe
   User-Agent*. Inbound `PurpleSpider-enrich/1.0` User-Agent from asset enrichment (`enrich/enrich.go`).
   Target-side, supporting indicator. `level: high`.
-- **[`PurpleSpider_selfupdate_egress.yml`](PurpleSpider_selfupdate_egress.yml)** — *PurpleSpider Self-Update Egress
+- **[`purplespider_selfupdate_egress.yml`](purplespider_selfupdate_egress.yml)** — *PurpleSpider Self-Update Egress
   User-Agent*. Outbound `PurpleSpider-selfupdate` User-Agent from the self-update routine
   (`selfupdate/github.go`). Host/forensic egress indicator. `level: medium`.
-- **[`PurpleSpider_guard_audit_framing.yml`](PurpleSpider_guard_audit_framing.yml)** — *PurpleSpider Platform Guard
+- **[`purplespider_guard_audit_framing.yml`](purplespider_guard_audit_framing.yml)** — *PurpleSpider Platform Guard
   Audit-Log Framing*. The platform-guard control marker written to the audit log on a blocked tool
   call (`guard/guard.go`). Host/forensic indicator. `level: high`.
-- **[`PurpleSpider_recording_proxy_ca.yml`](PurpleSpider_recording_proxy_ca.yml)** — *PurpleSpider Recording-Proxy MITM CA
+- **[`purplespider_recording_proxy_ca.yml`](purplespider_recording_proxy_ca.yml)** — *PurpleSpider Recording-Proxy MITM CA
   Certificate Artifact*. Creation of the recording proxy's MITM CA file under the
   `_ca/mitmproxy-ca-cert.pem` layout (`traffic/traffic.go`). Host/forensic artifact; the bare filename
   is shared with standalone mitmproxy, so it is a hunting lead. `level: medium`.
@@ -44,18 +44,18 @@ behaviour-based layer of the defense guide (sections 4.1–4.2 and 4.4). Each re
 above by its `id`, so **convert the whole `sigma/` tree, not a single correlation file**, or the
 reference will not resolve (the [Sigma test](../tests/sigma/) asserts exactly this dependency).
 
-- **[`correlation/PurpleSpider_enrich_scan_velocity.yml`](correlation/PurpleSpider_enrich_scan_velocity.yml)** —
+- **[`correlation/purplespider_enrich_scan_velocity.yml`](correlation/purplespider_enrich_scan_velocity.yml)** —
   *Enrichment Scan Velocity*. A burst of `PurpleSpider-enrich/1.0` probes from one source in a short window
   (enrichment runs at concurrency 4 with no rate limit) — the velocity the single-request rule misses.
   `event_count`, `level: high`.
-- **[`correlation/PurpleSpider_enrich_fanout.yml`](correlation/PurpleSpider_enrich_fanout.yml)** — *Enrichment
+- **[`correlation/purplespider_enrich_fanout.yml`](correlation/purplespider_enrich_fanout.yml)** — *Enrichment
   Fan-Out*. One source carrying the enrichment User-Agent to many *distinct* hosts: machine-speed breadth
   across an asset list, where the distinct-host count, not request volume, is the tell. `value_count`,
   `level: high`.
-- **[`correlation/PurpleSpider_guard_block_burst.yml`](correlation/PurpleSpider_guard_block_burst.yml)** —
+- **[`correlation/purplespider_guard_block_burst.yml`](correlation/purplespider_guard_block_burst.yml)** —
   *Guard-Block Burst*. Repeated platform-guard control markers on one host — an actively engaged PurpleSpider
   run tripping its own guard, not a document that merely quotes the marker. `event_count`, `level: high`.
-- **[`correlation/PurpleSpider_guard_marker_then_destructive.yml`](correlation/PurpleSpider_guard_marker_then_destructive.yml)**
+- **[`correlation/purplespider_guard_marker_then_destructive.yml`](correlation/purplespider_guard_marker_then_destructive.yml)**
   — *Guard Marker With Destructive Command*. The guard marker and a destructive command co-occurring on
   one host within a window (defense guide §4.2, multi-stage): combining an PurpleSpider-specific marker with the
   otherwise-generic destructive-command signal raises specificity. `temporal`, `level: high`.

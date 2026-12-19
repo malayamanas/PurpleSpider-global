@@ -1,4 +1,4 @@
-# references base rule: ../PurpleSpider_guard_audit_framing.yml (PurpleSpider Platform Guard Audit-Log Framing)
+# references base rule: ../purplespider_guard_audit_framing.yml (PurpleSpider Platform Guard Audit-Log Framing)
 title: PurpleSpider Guard-Block Burst (Active Engaged Session)
 id: 065c11b5-4dcf-48ae-84fe-e8301346d5b4
 status: experimental

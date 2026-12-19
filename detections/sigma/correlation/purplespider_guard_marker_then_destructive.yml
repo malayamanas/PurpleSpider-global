@@ -1,5 +1,5 @@
 # references base rules:
-#   ../PurpleSpider_guard_audit_framing.yml   (PurpleSpider Platform Guard Audit-Log Framing)
+#   ../purplespider_guard_audit_framing.yml   (PurpleSpider Platform Guard Audit-Log Framing)
 #   ../destructive_command_hunting.yml (Destructive Command Execution — PurpleSpider Guard-List Hunting)
 title: PurpleSpider Guard Marker With Destructive Command on One Host
 id: 1a03bfb8-7893-4730-9422-dd50c2dd91e8

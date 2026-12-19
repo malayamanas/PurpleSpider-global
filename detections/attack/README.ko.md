@@ -27,21 +27,21 @@ Navigator 레이어로 정리한 것입니다. [Sigma 규칙](../sigma/)의 `att
 여섯 전술에 걸친 여덟 기법입니다. 각 기법은 그것을 태그하는 규칙에 대응합니다.
 
 - **정찰(Reconnaissance): T1595 (Active Scanning), T1592 (Gather Victim Host Information).**
-  [`sigma/PurpleSpider_enrich_user_agent.yml`](../sigma/PurpleSpider_enrich_user_agent.yml),
-  [`sigma/correlation/PurpleSpider_enrich_scan_velocity.yml`](../sigma/correlation/PurpleSpider_enrich_scan_velocity.yml),
-  [`sigma/correlation/PurpleSpider_enrich_fanout.yml`](../sigma/correlation/PurpleSpider_enrich_fanout.yml), 그리고
+  [`sigma/purplespider_enrich_user_agent.yml`](../sigma/purplespider_enrich_user_agent.yml),
+  [`sigma/correlation/purplespider_enrich_scan_velocity.yml`](../sigma/correlation/purplespider_enrich_scan_velocity.yml),
+  [`sigma/correlation/purplespider_enrich_fanout.yml`](../sigma/correlation/purplespider_enrich_fanout.yml), 그리고
   [Suricata 규칙](../suricata/PurpleSpider.rules)(sid 1000001 / 1000002)입니다.
 - **명령·제어(Command and Control): T1105 (Ingress Tool Transfer).**
-  [`sigma/PurpleSpider_selfupdate_egress.yml`](../sigma/PurpleSpider_selfupdate_egress.yml)입니다.
+  [`sigma/purplespider_selfupdate_egress.yml`](../sigma/purplespider_selfupdate_egress.yml)입니다.
 - **실행(Execution): T1059 (Command and Scripting Interpreter).**
-  [`sigma/PurpleSpider_guard_audit_framing.yml`](../sigma/PurpleSpider_guard_audit_framing.yml),
-  [`sigma/correlation/PurpleSpider_guard_block_burst.yml`](../sigma/correlation/PurpleSpider_guard_block_burst.yml),
-  [`sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml`](../sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml)입니다.
+  [`sigma/purplespider_guard_audit_framing.yml`](../sigma/purplespider_guard_audit_framing.yml),
+  [`sigma/correlation/purplespider_guard_block_burst.yml`](../sigma/correlation/purplespider_guard_block_burst.yml),
+  [`sigma/correlation/purplespider_guard_marker_then_destructive.yml`](../sigma/correlation/purplespider_guard_marker_then_destructive.yml)입니다.
 - **임팩트(Impact): T1485 (Data Destruction), T1561.002 (Disk Wipe: Disk Structure Wipe), T1489 (Service Stop).**
   [`sigma/destructive_command_hunting.yml`](../sigma/destructive_command_hunting.yml)이며, T1485 는
-  [`sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml`](../sigma/correlation/PurpleSpider_guard_marker_then_destructive.yml)로도 보강됩니다.
+  [`sigma/correlation/purplespider_guard_marker_then_destructive.yml`](../sigma/correlation/purplespider_guard_marker_then_destructive.yml)로도 보강됩니다.
 - **자격 증명 접근·수집(Credential Access / Collection): T1557 (Adversary-in-the-Middle).**
-  [`sigma/PurpleSpider_recording_proxy_ca.yml`](../sigma/PurpleSpider_recording_proxy_ca.yml)이며, 워커 도구의 트래픽을
+  [`sigma/purplespider_recording_proxy_ca.yml`](../sigma/purplespider_recording_proxy_ca.yml)이며, 워커 도구의 트래픽을
   복호화·기록하려고 PurpleSpider 내장 트래픽 기록기(`traffic/traffic.go`)가 설치하는 MITM 루트 CA 아티팩트를
   겨냥한 호스트·포렌식 헌팅 단서입니다.
 
