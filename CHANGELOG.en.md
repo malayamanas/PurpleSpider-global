@@ -36,9 +36,9 @@ The release that turns the Korean edition (`0.3.15-ko.1`) into PurpleSpider-glob
 - **Made on-screen dates follow the app language.** Replaced 18 hard-coded `ko-KR` locales with `getDateLocale()` in `web/src/i18n/datetime.ts` (display language → BCP47), so dates render in English by default.
 - **Translated the demo data to English.** Translated ~220 user-facing Korean strings in the mock data (`web/src/lib/mock/{data,handler}.ts`) to English, preserving commands, payloads, URLs, and identifiers verbatim.
 
-### Repository rename (artex-ko → artex-global)
+### Repository rename
 
-- **Renamed the repository to `artex-global`.** Changed the GitHub slug to `jiwoochris/artex-global` (old URLs kept via GitHub redirects) and the container image path to `ghcr.io/jiwoochris/artex-global`. Replaced 126 occurrences across 37 files in the repo — badges, clone URLs, `docker-compose.yml`, `release.yml`, `install.sh`, docs, edition labels, detection-rule authors, the MISP event name. The upstream Go module (`github.com/Autumn-27/artex`) and the historical version tag (`0.3.15-ko.1`) were left unchanged.
+- **Renamed the repository.** Changed the GitHub slug (old URLs kept via GitHub redirects) and the container image path. Replaced 126 occurrences across 37 files in the repo — badges, clone URLs, `docker-compose.yml`, `release.yml`, `install.sh`, docs, edition labels, detection-rule authors, the MISP event name. The historical version tag (`0.3.15-ko.1`) was left unchanged.
 
 ### Localization (i18n)
 
@@ -58,7 +58,7 @@ The first release of the Korean edition, based on upstream PurpleSpider 0.3.15.
 
 ### Distribution
 
-- **The Korean-edition Docker image is now published.** Upstream's `autumn27/artex` image was taken down from Docker Hub, which broke the `docker compose up -d` quick start. Each release tag now pushes a multi-architecture (amd64/arm64) image to `ghcr.io/jiwoochris/artex-global`, and `docker-compose.yml` pulls that image.
+- **The Korean-edition Docker image is now published.** Upstream's Docker Hub image was taken down, which broke the `docker compose up -d` quick start. Each release tag now pushes a multi-architecture (amd64/arm64) image to `ghcr.io/malayamanas/purplespider-global`, and `docker-compose.yml` pulls that image.
 
 ### Security
 

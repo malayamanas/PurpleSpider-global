@@ -4,7 +4,7 @@
 
 이 문서는 PurpleSpider 글로벌판(이 포크)이 상류 저장소에 더한 변경을 기록합니다. 형식은 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 를 참고합니다.
 
-상류 PurpleSpider 프로젝트의 버전별 릴리스 이력(0.3.x 이하)과 기여자 목록은 원본 중국어 그대로 [`CHANGELOG.zh.md`](CHANGELOG.zh.md) 에 보존했습니다. 상류 변경과 대조하기 쉽도록 `README.zh.md` 와 같은 방식으로 원문을 그대로 남깁니다. 각 변경의 자세한 내용과 근거는 저장소 커밋 이력에서 확인할 수 있습니다.
+상류 PurpleSpider 프로젝트의 버전별 릴리스 이력(0.3.x 이하)과 기여자 목록은 원본 중국어 그대로 [`CHANGELOG.zh.md`](CHANGELOG.zh.md) 에 보존했습니다. 상류 변경과 대조하기 쉽도록 원문을 그대로 남깁니다. 각 변경의 자세한 내용과 근거는 저장소 커밋 이력에서 확인할 수 있습니다.
 
 ## [Unreleased]
 
@@ -36,9 +36,9 @@
 - **화면 날짜를 앱 언어에 맞췄습니다.** 하드코딩된 `ko-KR` 로케일 18곳을 `web/src/i18n/datetime.ts` 의 `getDateLocale()`(표시 언어→BCP47)로 바꿔, 기본 영어에서 날짜가 영어로 나옵니다.
 - **데모 데이터를 영어로 옮겼습니다.** 목 데이터(`web/src/lib/mock/{data,handler}.ts`)의 사용자 노출 한국어 약 220개를 영어로 바꾸고, 명령·페이로드·URL·식별자는 원문을 보존했습니다.
 
-### 저장소 리네임 (artex-ko → artex-global)
+### 저장소 리네임
 
-- **저장소 이름을 `artex-global` 로 바꿨습니다.** GitHub 슬러그를 `jiwoochris/artex-global` 로(옛 URL 은 GitHub 리다이렉트로 유지), 컨테이너 이미지 경로를 `ghcr.io/jiwoochris/artex-global` 로 바꿨습니다. 배지·클론 URL·`docker-compose.yml`·`release.yml`·`install.sh`·문서·판본 표기·탐지 규칙 author·MISP 이벤트 이름 등 저장소 안 126곳(37개 파일)을 일괄 치환했습니다. 상류 Go 모듈(`github.com/Autumn-27/artex`)과 과거 버전 태그(`0.3.15-ko.1`)는 그대로 둡니다.
+- **저장소 이름을 바꿨습니다.** GitHub 슬러그와 컨테이너 이미지 경로를 바꿨습니다(옛 URL 은 GitHub 리다이렉트로 유지). 배지·클론 URL·`docker-compose.yml`·`release.yml`·`install.sh`·문서·판본 표기·탐지 규칙 author·MISP 이벤트 이름 등 저장소 안 126곳(37개 파일)을 일괄 치환했습니다. 과거 버전 태그(`0.3.15-ko.1`)는 그대로 둡니다.
 
 ### 현지화 (i18n)
 
@@ -58,7 +58,7 @@
 
 ### 배포
 
-- **한국어판 Docker 이미지를 발행합니다.** 상류 이미지 `autumn27/artex` 가 Docker Hub 에서 내려가 `docker compose up -d` 빠른 시작이 실패하던 문제를 고쳤습니다. 릴리스 태그마다 `ghcr.io/jiwoochris/artex-global` 에 멀티아키텍처(amd64·arm64) 이미지를 올리고, `docker-compose.yml` 이 이 이미지를 받습니다.
+- **한국어판 Docker 이미지를 발행합니다.** 상류 Docker Hub 이미지가 내려가 `docker compose up -d` 빠른 시작이 실패하던 문제를 고쳤습니다. 릴리스 태그마다 `ghcr.io/malayamanas/purplespider-global` 에 멀티아키텍처(amd64·arm64) 이미지를 올리고, `docker-compose.yml` 이 이 이미지를 받습니다.
 
 ### 보안
 

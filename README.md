@@ -6,7 +6,7 @@
 
 The UI and generated output default to English, and **can be switched to Korean, Chinese, Spanish or Japanese in Settings (System → Settings → Display language).** Changing the language also changes the language of agent-generated reports, summaries and chat replies.
 
-English · [한국어](README.ko.md) · [中文](README.zh.md) · [Español](README.es.md) · [日本語](README.ja.md)
+English · [한국어](README.ko.md) · [Español](README.es.md) · [日本語](README.ja.md)
 
 [![ci](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/ci.yml) [![detections](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/detections.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/detections.yml) [![web](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/web.yml) [![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
@@ -28,7 +28,7 @@ English · [한국어](README.ko.md) · [中文](README.zh.md) · [Español](REA
 
 ---
 
-> **This repository is a localized edition of the Chinese open-source project [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX) (AGPL-3.0 · upstream repository currently unreachable, checked 2026-10), adapted so that users and teams worldwide can adopt it as-is.** To preserve the agents' decision-making performance, the internal reasoning prompts are kept in the original language, and only the user-facing output (findings, summaries, reports, chat replies) is forced into the selected language (English by default). See ["Why a global edition"](#why-a-global-edition) below for the rationale.
+> **This repository is a localized edition of a Chinese open-source project (AGPL-3.0), adapted so that users and teams worldwide can adopt it as-is.** To preserve the agents' decision-making performance, the internal reasoning prompts are kept in the original language, and only the user-facing output (findings, summaries, reports, chat replies) is forced into the selected language (English by default). See ["Why a global edition"](#why-a-global-edition) below for the rationale.
 
 PurpleSpider is a system in which several LLM-driven agents autonomously run a penetration test: they **break goals down on their own, execute real tools, and accumulate discovered assets and vulnerabilities into a graph** as they go. A single Go binary ships with the Next.js frontend embedded, and all data is stored in PostgreSQL.
 
@@ -58,7 +58,7 @@ Upstream PurpleSpider has its prompts, UI, and documentation entirely in Chinese
 - **State the legal boundaries** — the "authorized scope only" warning is stated clearly, together with Korea-specific notices on network and privacy law (the maintainers are based in Korea); the law of wherever you operate applies as well.
 - **Support diverse LLM stacks** — the LLM provider can be swapped from a frontier model to any OpenAI-compatible endpoint (domestic or open models). See [Configuration](#configuration).
 
-> The boundaries and design policy of this multilingual edition are documented in more detail in the repository's working notes. To make it easy to diff against the upstream repository, the original Chinese document is preserved as [`README.zh.md`](README.zh.md).
+> The boundaries and design policy of this multilingual edition are documented in more detail in the repository's working notes.
 
 ---
 
@@ -82,15 +82,13 @@ The three screens below show the default English UI (switchable to Korean, Chine
   <sub><b>Chat</b> — a human steps into the autonomous run to inject hints while the agent summarizes the attack chain in English.</sub>
 </p>
 
-The original (Chinese UI) screens are available in [`README.zh.md`](README.zh.md#截图预览) (Chinese UI).
-
 ---
 
 ## Quick start (Docker Compose)
 
 > **Prerequisites:** Docker and Docker Compose. The database is **PostgreSQL**, brought up by compose. Exploration requires an **LLM** (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`; can also be set in the UI).
 
-> **Image:** the `PurpleSpider` service in `docker-compose.yml` pulls `ghcr.io/malayamanas/purplespider-global`, the global-edition image this repository publishes to GitHub Container Registry on every release tag (`v*`). The default tag is `latest` (the most recent release); set `PurpleSpider_TAG` in `.env` to pin a specific release. Upstream's original image `autumn27/artex` has been taken down from Docker Hub and is no longer used.
+> **Image:** the `PurpleSpider` service in `docker-compose.yml` pulls `ghcr.io/malayamanas/purplespider-global`, the global-edition image this repository publishes to GitHub Container Registry on every release tag (`v*`). The default tag is `latest` (the most recent release); set `PurpleSpider_TAG` in `.env` to pin a specific release.
 
 ```bash
 git clone https://github.com/malayamanas/PurpleSpider-global.git
@@ -105,7 +103,7 @@ The image bundles common tools (ripgrep, curl, vim, npm, nmap, and more), and wh
 
 ### Other installation methods
 
-Upstream provides several methods: an install script (`./install.sh`), precompiled binaries (Releases), and a single-binary build from source. The commands and full procedure are collected in the "安装" (Installation) section of [`README.zh.md`](README.zh.md#安装) (in Chinese); the essentials are reproduced below.
+Upstream provides several methods: an install script (`./install.sh`), precompiled binaries (Releases), and a single-binary build from source. The essentials are below.
 
 - **Install script:** running `./install.sh` detects/installs Docker and then lets you choose "① all-in-Docker" or "② local compile and run." "① all-in-Docker" pulls and starts the same image as the quick start above (`ghcr.io/malayamanas/purplespider-global`), while "② local compile and run" builds it yourself the same way as the **single-binary build from source** below.
 - **Single-binary build from source:**
@@ -168,7 +166,28 @@ There is a single admin account (`PurpleSpider`) whose password is created on th
 
 The frontend and the API/SSE are both served by the same backend port (default `:8787`), and the live activity stream connects **same-origin** by default. So there is no need to set `NEXT_PUBLIC_SSE_BASE` separately: expose only 443 to the public network and keep 8787 internal.
 
-SSE holds a long-lived connection and keeps pushing events, so you **must disable buffering** in the reverse proxy. If you don't, the browser connects but receives no events (the activity stream appears stuck loading). An Nginx configuration example is in [`README.zh.md`](README.zh.md#反向代理部署https--只开放-443).
+SSE holds a long-lived connection and keeps pushing events, so you **must disable buffering** in the reverse proxy. If you don't, the browser connects but receives no events (the activity stream appears stuck loading). Nginx example:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name your.domain.com;
+    # ssl_certificate / ssl_certificate_key ...
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # SSE: no buffering, long timeout, HTTP/1.1
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+}
+```
 
 ---
 
@@ -373,8 +392,6 @@ Local development and testing:
 - Tests: `go test ./...`
 - Mock preview (no backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 
-For other development topics (such as manual vulnerability re-verification), see the "开发" (Development) section of [`README.zh.md`](README.zh.md#开发).
-
 The changes this global edition adds on top of upstream PurpleSpider are tracked in the [changelog (CHANGELOG.en.md)](CHANGELOG.en.md).
 
 ---
@@ -404,9 +421,6 @@ This project is provided "AS IS" without any warranty, express or implied. The o
 
 ---
 
-## Upstream project
+## Related projects
 
-- Upstream repository: [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX) (currently unreachable, checked 2026-10)
-- Original README (Chinese): [README.zh.md](README.zh.md)
-- Original online demo (Chinese UI): [https://artex-demo.vercel.app/](https://artex-demo.vercel.app/)
 - Agent SDK: [Autumn-27/norma](https://github.com/Autumn-27/norma)

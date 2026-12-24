@@ -6,7 +6,7 @@
 
 UI と生成される出力はデフォルトで英語になっており、**設定（システム → 設定 → 表示言語）で韓国語・中国語・スペイン語・日本語に切り替えられます。** 言語を変えると、エージェントが生成するレポート・要約・チャット応答の言語も一緒に変わります。
 
-日本語 · [English](README.md) · [한국어](README.ko.md) · [中文](README.zh.md) · [Español](README.es.md)
+日本語 · [English](README.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
 [![ci](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/ci.yml) [![detections](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/detections.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/detections.yml) [![web](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/web.yml) [![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
@@ -28,7 +28,7 @@ UI と生成される出力はデフォルトで英語になっており、**設
 
 ---
 
-> **このリポジトリは、中国発のオープンソースプロジェクト [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0 · 上流リポジトリは現在アクセス不可、2026-10 確認）を、世界中のユーザーやチームがそのまま採用できるようにローカライズした版です。** エージェントの意思決定性能を保つため、内部の推論プロンプトは原語のまま維持し、ユーザー向けの出力（検出結果・要約・レポート・チャット応答）だけを選択した言語（デフォルトは英語）に強制します。その理由は下記の[「なぜグローバル版なのか」](#なぜグローバル版なのか)で説明します。
+> **このリポジトリは、中国発のオープンソースプロジェクト（AGPL-3.0）を、世界中のユーザーやチームがそのまま採用できるようにローカライズした版です。** エージェントの意思決定性能を保つため、内部の推論プロンプトは原語のまま維持し、ユーザー向けの出力（検出結果・要約・レポート・チャット応答）だけを選択した言語（デフォルトは英語）に強制します。その理由は下記の[「なぜグローバル版なのか」](#なぜグローバル版なのか)で説明します。
 
 PurpleSpider は、LLM が駆動する複数のエージェントが自律的にペネトレーションテストを進めるシステムです。エージェントは **自分で目標を分解し、実際のツールを実行し、発見した資産と脆弱性をグラフに積み上げていきます。** Go の単一バイナリに Next.js フロントエンドが埋め込まれており、すべてのデータは PostgreSQL に保存されます。
 
@@ -58,7 +58,7 @@ PurpleSpider は、**自分が所有する標的、または明示的な書面�
 - **法的な境界を明示する** — 「許可された範囲のみ」という警告を明確に述べ、あわせてネットワーク法・プライバシー法に関する韓国固有の告知（メンテナーは韓国に拠点があります）を添えます。あなたが活動する地域の法律も同様に適用されます。
 - **多様な LLM スタックに対応する** — LLM プロバイダをフロンティアモデルから任意の OpenAI 互換エンドポイント（国内モデルやオープンモデル）に差し替えられます。[設定](#設定)を参照してください。
 
-> この多言語版の境界と設計方針は、リポジトリの作業ノートにより詳しく記録されています。上流リポジトリとの差分(diff)を取りやすいように、オリジナルの中国語ドキュメントは [`README.zh.md`](README.zh.md) として保存してあります。
+> この多言語版の境界と設計方針は、リポジトリの作業ノートにより詳しく記録されています。
 
 ---
 
@@ -82,15 +82,13 @@ PurpleSpider は、**自分が所有する標的、または明示的な書面�
   <sub><b>チャット</b> — 自律実行の途中に人が割り込んでヒントを注入し、その間エージェントは攻撃チェーンを英語で要約します。</sub>
 </p>
 
-オリジナル（中国語 UI）の画面は [`README.zh.md`](README.zh.md#截图预览)（中国語 UI）で見られます。
-
 ---
 
 ## クイックスタート（Docker Compose）
 
 > **前提条件:** Docker と Docker Compose。データベースは **PostgreSQL** で、compose が立ち上げます。探索には **LLM**（`ANTHROPIC_API_KEY` または `OPENAI_API_KEY`。UI でも設定できます）が必要です。
 
-> **イメージ:** `docker-compose.yml` の `PurpleSpider` サービスは `ghcr.io/malayamanas/purplespider-global` を取得します。これは、このリポジトリがリリースタグ（`v*`）ごとに GitHub Container Registry に公開するグローバル版のイメージです。デフォルトのタグは `latest`（最新リリース）です。特定のリリースに固定するには `.env` で `PurpleSpider_TAG` を設定してください。上流のオリジナルイメージ `autumn27/artex` は Docker Hub から取り下げられており、もう使われていません。
+> **イメージ:** `docker-compose.yml` の `PurpleSpider` サービスは `ghcr.io/malayamanas/purplespider-global` を取得します。これは、このリポジトリがリリースタグ（`v*`）ごとに GitHub Container Registry に公開するグローバル版のイメージです。デフォルトのタグは `latest`（最新リリース）です。特定のリリースに固定するには `.env` で `PurpleSpider_TAG` を設定してください。
 
 ```bash
 git clone https://github.com/malayamanas/PurpleSpider-global.git
@@ -105,7 +103,7 @@ docker compose up -d          # brings up the PurpleSpider image + postgres toge
 
 ### その他のインストール方法
 
-上流はいくつかの方法を提供しています。インストールスクリプト（`./install.sh`）、プリコンパイル済みバイナリ（Releases）、ソースからの単一バイナリビルドです。コマンドと手順の全体は [`README.zh.md`](README.zh.md#安装) の「安装」（インストール）の節（中国語）にまとめてありますが、要点を以下に再掲します。
+上流はいくつかの方法を提供しています。インストールスクリプト（`./install.sh`）、プリコンパイル済みバイナリ（Releases）、ソースからの単一バイナリビルドです。要点は以下のとおりです。
 
 - **インストールスクリプト:** `./install.sh` を実行すると Docker を検出／インストールし、続いて「① すべて Docker で」または「② ローカルでコンパイルして実行」を選べます。「① すべて Docker で」は上記のクイックスタートと同じイメージ（`ghcr.io/malayamanas/purplespider-global`）を取得して起動します。一方「② ローカルでコンパイルして実行」は、下記の **ソースからの単一バイナリビルド** と同じやり方で自分でビルドします。
 - **ソースからの単一バイナリビルド:**
@@ -168,7 +166,28 @@ docker compose up -d          # brings up the PurpleSpider image + postgres toge
 
 フロントエンドと API/SSE はどちらも同じバックエンドポート（デフォルト `:8787`）が提供し、ライブのアクティビティストリームはデフォルトで **同一オリジン** に接続します。そのため `NEXT_PUBLIC_SSE_BASE` を別途設定する必要はありません。公開ネットワークには 443 だけを公開し、8787 は内部に留めてください。
 
-SSE は長時間の接続を保持してイベントを送り続けるので、リバースプロキシで **バッファリングを必ず無効化** してください。無効化しないと、ブラウザは接続してもイベントを受け取れません（アクティビティストリームが読み込み中のまま止まって見えます）。Nginx の設定例は [`README.zh.md`](README.zh.md#反向代理部署https--只开放-443) にあります。
+SSE は長時間の接続を保持してイベントを送り続けるので、リバースプロキシで **バッファリングを必ず無効化** してください。無効化しないと、ブラウザは接続してもイベントを受け取れません（アクティビティストリームが読み込み中のまま止まって見えます）。Nginx の例:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name your.domain.com;
+    # ssl_certificate / ssl_certificate_key ...
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # SSE: no buffering, long timeout, HTTP/1.1
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+}
+```
 
 ---
 
@@ -373,8 +392,6 @@ flowchart TB
 - テスト: `go test ./...`
 - モックプレビュー（バックエンドなし）: `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 
-その他の開発トピック（手動での脆弱性の再検証など）については、[`README.zh.md`](README.zh.md#开发) の「开发」（開発）の節を参照してください。
-
 このグローバル版が上流の PurpleSpider に加えた変更は、[変更履歴 (CHANGELOG.en.md)](CHANGELOG.en.md) に記録されています。
 
 ---
@@ -404,9 +421,6 @@ flowchart TB
 
 ---
 
-## 上流プロジェクト
+## 関連プロジェクト
 
-- 上流リポジトリ: [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX)（現在アクセス不可、2026-10 確認）
-- オリジナル README（中国語）: [README.zh.md](README.zh.md)
-- オリジナルのオンラインデモ（中国語 UI）: [https://artex-demo.vercel.app/](https://artex-demo.vercel.app/)
 - エージェント SDK: [Autumn-27/norma](https://github.com/Autumn-27/norma)

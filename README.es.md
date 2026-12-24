@@ -6,7 +6,7 @@
 
 La interfaz y la salida generada están en inglés de forma predeterminada y **pueden cambiarse a coreano, chino, español o japonés en Ajustes (Sistema → Ajustes → Idioma de la interfaz).** Cambiar el idioma también cambia el idioma de los informes, los resúmenes y las respuestas de chat que generan los agentes.
 
-Español · [English](README.md) · [한국어](README.ko.md) · [中文](README.zh.md) · [日本語](README.ja.md)
+Español · [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
 [![ci](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/ci.yml) [![detections](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/detections.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/detections.yml) [![web](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/malayamanas/PurpleSpider-global/actions/workflows/web.yml) [![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
@@ -28,7 +28,7 @@ Español · [English](README.md) · [한국어](README.ko.md) · [中文](README
 
 ---
 
-> **Este repositorio es una edición localizada del proyecto chino de código abierto [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX) (AGPL-3.0 · el repositorio original está actualmente inaccesible, comprobado en 2026-10), adaptada para que usuarios y equipos de todo el mundo puedan adoptarlo tal cual.** Para preservar el rendimiento de decisión de los agentes, los prompts de razonamiento interno se mantienen en el idioma original, y solo la salida orientada al usuario (hallazgos, resúmenes, informes y respuestas de chat) se fuerza al idioma seleccionado (inglés de forma predeterminada). Consulte ["Por qué una edición global"](#por-qué-una-edición-global) más abajo para conocer el razonamiento.
+> **Este repositorio es una edición localizada de un proyecto chino de código abierto (AGPL-3.0), adaptada para que usuarios y equipos de todo el mundo puedan adoptarlo tal cual.** Para preservar el rendimiento de decisión de los agentes, los prompts de razonamiento interno se mantienen en el idioma original, y solo la salida orientada al usuario (hallazgos, resúmenes, informes y respuestas de chat) se fuerza al idioma seleccionado (inglés de forma predeterminada). Consulte ["Por qué una edición global"](#por-qué-una-edición-global) más abajo para conocer el razonamiento.
 
 PurpleSpider es un sistema en el que varios agentes impulsados por LLM ejecutan de forma autónoma una prueba de penetración: **descomponen los objetivos por su cuenta, ejecutan herramientas reales y van acumulando en un grafo los activos y las vulnerabilidades que descubren** a medida que avanzan. Un único binario de Go incorpora el frontend de Next.js embebido, y todos los datos se almacenan en PostgreSQL.
 
@@ -58,7 +58,7 @@ El PurpleSpider original tiene sus prompts, su interfaz y su documentación ente
 - **Enunciar los límites legales** — la advertencia de "solo dentro del alcance autorizado" se expresa con claridad, junto con los avisos específicos de Corea sobre derecho de redes y privacidad (los mantenedores residen en Corea); también se aplica la ley del lugar donde usted opere.
 - **Dar soporte a diversas infraestructuras de LLM** — el proveedor de LLM puede cambiarse de un modelo de frontera a cualquier endpoint compatible con OpenAI (modelos locales o abiertos). Consulte [Configuración](#configuración).
 
-> Los límites y la política de diseño de esta edición multilingüe se documentan con más detalle en las notas de trabajo del repositorio. Para facilitar la comparación (diff) con el repositorio original, el documento chino original se conserva como [`README.zh.md`](README.zh.md).
+> Los límites y la política de diseño de esta edición multilingüe se documentan con más detalle en las notas de trabajo del repositorio.
 
 ---
 
@@ -82,15 +82,13 @@ Las tres pantallas siguientes muestran la interfaz predeterminada en inglés (co
   <sub><b>Chat</b> — una persona interviene en la ejecución autónoma para inyectar pistas mientras el agente resume la cadena de ataque en inglés.</sub>
 </p>
 
-Las pantallas originales (interfaz en chino) están disponibles en [`README.zh.md`](README.zh.md#截图预览) (interfaz en chino).
-
 ---
 
 ## Inicio rápido (Docker Compose)
 
 > **Requisitos previos:** Docker y Docker Compose. La base de datos es **PostgreSQL**, levantada por compose. La exploración requiere un **LLM** (`ANTHROPIC_API_KEY` u `OPENAI_API_KEY`; también se puede configurar en la interfaz).
 
-> **Imagen:** el servicio `PurpleSpider` de `docker-compose.yml` descarga `ghcr.io/malayamanas/purplespider-global`, la imagen de la edición global que este repositorio publica en GitHub Container Registry con cada etiqueta de versión (`v*`). La etiqueta predeterminada es `latest` (la versión más reciente); fije `PurpleSpider_TAG` en `.env` para anclar una versión concreta. La imagen original `autumn27/artex` se ha retirado de Docker Hub y ya no se utiliza.
+> **Imagen:** el servicio `PurpleSpider` de `docker-compose.yml` descarga `ghcr.io/malayamanas/purplespider-global`, la imagen de la edición global que este repositorio publica en GitHub Container Registry con cada etiqueta de versión (`v*`). La etiqueta predeterminada es `latest` (la versión más reciente); fije `PurpleSpider_TAG` en `.env` para anclar una versión concreta.
 
 ```bash
 git clone https://github.com/malayamanas/PurpleSpider-global.git
@@ -105,7 +103,7 @@ La imagen incluye herramientas habituales (ripgrep, curl, vim, npm, nmap y más)
 
 ### Otros métodos de instalación
 
-El proyecto original ofrece varios métodos: un script de instalación (`./install.sh`), binarios precompilados (Releases) y una compilación de binario único desde el código fuente. Los comandos y el procedimiento completo están reunidos en la sección "安装" (Instalación) de [`README.zh.md`](README.zh.md#安装) (en chino); lo esencial se reproduce a continuación.
+El proyecto original ofrece varios métodos: un script de instalación (`./install.sh`), binarios precompilados (Releases) y una compilación de binario único desde el código fuente. Lo esencial está a continuación.
 
 - **Script de instalación:** ejecutar `./install.sh` detecta/instala Docker y luego le permite elegir "① todo en Docker" o "② compilar y ejecutar localmente". "① todo en Docker" descarga y arranca la misma imagen que el inicio rápido de arriba (`ghcr.io/malayamanas/purplespider-global`), mientras que "② compilar y ejecutar localmente" la construye usted mismo de la misma manera que la **compilación de binario único desde el código fuente** descrita abajo.
 - **Compilación de binario único desde el código fuente:**
@@ -168,7 +166,28 @@ Hay una única cuenta de administrador (`PurpleSpider`) cuya contraseña se crea
 
 El frontend y la API/SSE los sirve el mismo puerto de backend (por defecto `:8787`), y el flujo de actividad en vivo se conecta **al mismo origen** de forma predeterminada. Así que no hace falta establecer `NEXT_PUBLIC_SSE_BASE` por separado: exponga solo el 443 a la red pública y mantenga el 8787 interno.
 
-SSE mantiene una conexión de larga duración y sigue enviando eventos, por lo que **debe desactivar el almacenamiento en búfer (buffering)** en el proxy inverso. Si no lo hace, el navegador se conecta pero no recibe ningún evento (el flujo de actividad parece quedarse cargando). Hay un ejemplo de configuración de Nginx en [`README.zh.md`](README.zh.md#反向代理部署https--只开放-443).
+SSE mantiene una conexión de larga duración y sigue enviando eventos, por lo que **debe desactivar el almacenamiento en búfer (buffering)** en el proxy inverso. Si no lo hace, el navegador se conecta pero no recibe ningún evento (el flujo de actividad parece quedarse cargando). Ejemplo de Nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name your.domain.com;
+    # ssl_certificate / ssl_certificate_key ...
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # SSE: no buffering, long timeout, HTTP/1.1
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+}
+```
 
 ---
 
@@ -373,8 +392,6 @@ Desarrollo y pruebas locales:
 - Pruebas: `go test ./...`
 - Vista previa simulada (sin backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 
-Para otros temas de desarrollo (como la reverificación manual de vulnerabilidades), consulte la sección "开发" (Desarrollo) de [`README.zh.md`](README.zh.md#开发).
-
 Los cambios que esta edición global añade sobre el PurpleSpider original se registran en el [registro de cambios (CHANGELOG.en.md)](CHANGELOG.en.md).
 
 ---
@@ -404,9 +421,6 @@ Este proyecto se proporciona "TAL CUAL" (AS IS), sin garantía alguna, expresa o
 
 ---
 
-## Proyecto original (upstream)
+## Proyectos relacionados
 
-- Repositorio original: [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX) (actualmente inaccesible, comprobado en 2026-10)
-- README original (chino): [README.zh.md](README.zh.md)
-- Demo en línea original (interfaz en chino): [https://artex-demo.vercel.app/](https://artex-demo.vercel.app/)
 - SDK de agentes: [Autumn-27/norma](https://github.com/Autumn-27/norma)

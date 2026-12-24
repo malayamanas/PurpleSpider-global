@@ -3,7 +3,7 @@
 [한국어](MAINTAINING.md) · English
 
 This document lays out the procedure a **maintainer** follows to keep up with changes in the
-upstream repository [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX) (currently unreachable, checked 2026-10) while maintaining the
+upstream repository while maintaining
 the global (multilingual) edition. Contribution scope, legal responsibility, and the localization policy live in
 [CONTRIBUTING.en.md](CONTRIBUTING.en.md); user-facing guidance lives in [README.md](README.md).
 This document therefore focuses solely on **how that policy is actually enforced**.
@@ -47,8 +47,7 @@ an upstream change touches these assets, **apply it as is, without translating**
   interception-block messages, traffic-evidence helpers, and so on) is kept in the original, because
   a single record serves two purposes. The rationale is recorded case by case under the "brain
   boundary records" in `work/DECISIONS-FOR-JIWOO.md`.
-- **The original Chinese documents and strings.** Documents keep the original in `README.zh.md` and
-  UI strings keep it in `web/messages/zh.json`, so that diffing against upstream changes stays easy.
+- **The original Chinese UI strings.** They are kept in `web/messages/zh.json`, so that diffing against upstream changes stays easy.
   Korean translations are filled in only in `web/messages/ko.json`.
 - **Command, payload, code, URL, identifier, and log originals.** These are the originals needed for
   analysis, so they are not translated. Go code comments are the lowest priority as well and stay in
@@ -61,7 +60,7 @@ an upstream change touches these assets, **apply it as is, without translating**
 The upstream remote must be configured as follows. If it is missing, add it.
 
 ```bash
-git remote add upstream https://github.com/Autumn-27/ARTEX
+git remote add upstream <upstream-repository-url>
 git remote -v   # check that upstream shows up
 ```
 
@@ -279,7 +278,7 @@ reverts.
 ### 8.1 Check the repository's CI status by specifying the repository
 
 This repository is a fork of upstream PurpleSpider, so the local `git remote` has both `origin`
-(malayamanas/PurpleSpider-global) and `upstream` (Autumn-27/ARTEX) registered (see section 3). In this state, if
+(malayamanas/PurpleSpider-global) and `upstream` (the original repository) registered (see section 3). In this state, if
 you do not specify a repository in a `gh` command, `gh` **picks the upstream repository as the
 default** and shows you run results from upstream, which does not have our workflows. You can then see
 upstream CI green and **mistakenly think our CI passed**, or judge our workflows (`ci.yml`,
@@ -406,8 +405,7 @@ current repository structure by reproducing the binaries job locally.
 
 Images are published to `ghcr.io/malayamanas/purplespider-global`, a namespace this fork owns, and
 `docker-compose.yml` pulls that image (decided 2026-10-11, `work/DECISIONS-FOR-JIWOO.md`, item 8).
-Upstream's `autumn27/artex` has been taken down from Docker Hub and this fork has no push access to
-it, so it is no longer used. A GHCR package may be created as private on its first publish, so after
+A GHCR package may be created as private on its first publish, so after
 the first release check in the package settings that it is public; if it is private,
 `docker compose pull` fails with an authentication error.
 

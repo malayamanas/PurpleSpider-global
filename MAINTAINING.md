@@ -2,7 +2,7 @@
 
 한국어 · [English](MAINTAINING.en.md)
 
-이 문서는 **메인테이너**가 원본 저장소 [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX)(현재 접속 불가, 2026-10 확인)의
+이 문서는 **메인테이너**가 원본(upstream) 저장소의
 변경을 따라잡으면서 다국어 현지화를 유지하는 절차를 정리한 것입니다. 기여 범위·법적 책임·
 현지화 방침은 [CONTRIBUTING.md](CONTRIBUTING.md)에, 사용자용 안내는 [README.ko.md](README.ko.md)에
 있으므로, 이 문서는 그 방침을 **실제로 어떻게 집행하는지**에만 집중합니다.
@@ -42,7 +42,7 @@
   입력 컨텍스트로 되먹여지는 일부 문구(작업 중단 사유, 가로채기 차단 메시지, 트래픽 증거 헬퍼
   등)는 하나의 레코드가 두 용도를 겸하므로 원문을 보존합니다. 판정 근거는
   `work/DECISIONS-FOR-JIWOO.md` 의 "두뇌 경계 기록"에 사안별로 적혀 있습니다.
-- **원본 중국어 문서·문자열.** 문서는 `README.zh.md`, UI 문자열은 `web/messages/zh.json` 에
+- **원본 중국어 UI 문자열.** `web/messages/zh.json` 에
   원문을 그대로 남겨 상류 변경과 대조하기 쉽게 합니다. 한국어 번역은 `web/messages/ko.json`
   에만 채웁니다.
 - **명령·페이로드·코드·URL·식별자·로그 원문.** 분석에 필요한 원본이므로 번역하지 않습니다.
@@ -55,7 +55,7 @@
 상류 리모트가 다음과 같이 설정되어 있어야 합니다. 없다면 추가합니다.
 
 ```bash
-git remote add upstream https://github.com/Autumn-27/ARTEX
+git remote add upstream <upstream-repository-url>
 git remote -v   # upstream 이 보이는지 확인
 ```
 
@@ -255,7 +255,7 @@ chore(upstream): 상류 d003372..b55ceb1 반영 (intercept 토큰 계량) + 신�
 ### 8.1 저장소 CI 상태는 저장소를 지정해서 확인합니다
 
 이 저장소는 상류 PurpleSpider 의 포크라서, 로컬 `git remote` 에 `origin`(malayamanas/PurpleSpider-global)과
-`upstream`(Autumn-27/ARTEX)이 함께 등록되어 있습니다(3절 참조). 이 상태에서 `gh` 명령에
+`upstream`(원본 저장소)이 함께 등록되어 있습니다(3절 참조). 이 상태에서 `gh` 명령에
 저장소를 지정하지 않으면, `gh` 가 **상류 저장소를 기본값으로 골라** 우리 워크플로가 없는
 상류의 실행 결과를 보여 줍니다. 그러면 상류 CI 가 초록인 것을 보고 **우리 CI 가 통과했다고
 착각**하거나, 우리 워크플로(`ci.yml`·`detections.yml`)를 "HTTP 404 … not found" 로 잘못
@@ -380,8 +380,7 @@ git push origin v0.3.15
 ### 9.4 Docker 이미지 네임스페이스
 
 이미지는 이 포크가 소유한 `ghcr.io/malayamanas/purplespider-global` 로 발행하고, `docker-compose.yml` 도 이
-이미지를 받습니다(2026-10-11 결정, `work/DECISIONS-FOR-JIWOO.md` 8번 항목). 상류의
-`autumn27/artex` 는 Docker Hub 에서 내려갔고 이 포크에는 push 권한도 없어 쓰지 않습니다.
+이미지를 받습니다(2026-10-11 결정, `work/DECISIONS-FOR-JIWOO.md` 8번 항목).
 GHCR 패키지는 처음 발행될 때 비공개로 만들어질 수 있으니, 첫 릴리스 뒤 패키지 설정에서 공개
 (public)인지 확인합니다. 비공개면 `docker compose pull` 이 인증 오류로 실패합니다.
 
