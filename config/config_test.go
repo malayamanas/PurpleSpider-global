@@ -40,3 +40,26 @@ func TestPostgresDSNPrecedence(t *testing.T) {
 		t.Fatalf("file dsn verbatim, got %q err %v", got, err)
 	}
 }
+
+// TestKeyDirEnvOverride verifies that PurpleSpider_KEY_DIR relocates the JWT key
+// directory (so containers can keep it on a volume outside the browsable data
+// dir) and that the directory is created owner-only.
+func TestKeyDirEnvOverride(t *testing.T) {
+	want := filepath.Join(t.TempDir(), "keys")
+	t.Setenv("PurpleSpider_KEY_DIR", want)
+	if got := KeyDir(); got != want {
+		t.Fatalf("KeyDir() = %q, want %q", got, want)
+	}
+	fi, err := os.Stat(want)
+	if err != nil || !fi.IsDir() {
+		t.Fatalf("KeyDir did not create %q: %v", want, err)
+	}
+	if perm := fi.Mode().Perm(); perm != 0o700 {
+		t.Errorf("KeyDir perm = %o, want 700", perm)
+	}
+
+	t.Setenv("PurpleSpider_KEY_DIR", "  ")
+	if got := KeyDir(); got != BaseDir() {
+		t.Fatalf("KeyDir() with blank env = %q, want BaseDir() %q", got, BaseDir())
+	}
+}

@@ -2,7 +2,7 @@
 # PurpleSpider 업데이트 스크립트: ① Docker 업데이트(새 이미지를 받아 재구성)  ② 로컬 컴파일 업데이트(바이너리 재빌드)
 # install.sh 와 짝을 이룹니다. install 은 최초 설치를, update 는 새 버전으로의 업그레이드를 담당합니다.
 # DB 마이그레이션은 직접 실행할 필요가 없습니다. PurpleSpider 는 기동할 때마다 schema.sql 을 멱등하게 다시 돌리므로(ADD COLUMN/CREATE
-# INDEX IF NOT EXISTS 포함) "재시작이 곧 마이그레이션"입니다. 데이터(pgdata 볼륨, ./data, ./skills)는 영향을 받지 않습니다.
+# INDEX IF NOT EXISTS 포함) "재시작이 곧 마이그레이션"입니다. 데이터(pgdata·keys 볼륨, ./data, ./skills)는 영향을 받지 않습니다.
 set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
 

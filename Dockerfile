@@ -38,7 +38,9 @@ COPY dist/${TARGETARCH}/PurpleSpider /app/PurpleSpider
 COPY start.sh /app/start.sh
 RUN chmod +x /app/PurpleSpider /app/start.sh
 COPY skills/ /app/skills/
-# data/(SQLite + jwt.key) 영속화 지점
+# JWT 서명 키 디렉터리(PurpleSpider_KEY_DIR). 소유자 전용 권한으로 미리 만들어 두면 명명 볼륨이 처음 붙을 때 이 권한을 물려받는다.
+RUN mkdir -m 700 /app/keys
+# data/(SQLite 등) 영속화 지점
 VOLUME ["/app/data"]
 EXPOSE 8787 8788
 ENTRYPOINT ["/app/start.sh"]

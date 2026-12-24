@@ -190,6 +190,21 @@ func SkillDir() string {
 	return d
 }
 
+// KeyDir returns the directory holding the JWT signing key (jwt.key):
+//
+//	env PurpleSpider_KEY_DIR  >  BaseDir()
+//
+// It must stay outside the browsable data dir. Containers set it to a dedicated
+// volume so the key survives container recreation; an overridden directory is
+// created owner-only if missing.
+func KeyDir() string {
+	if v := strings.TrimSpace(os.Getenv("PurpleSpider_KEY_DIR")); v != "" {
+		_ = os.MkdirAll(v, 0o700)
+		return v
+	}
+	return BaseDir()
+}
+
 // PostgresDSN resolves the connection string with precedence:
 //
 //	env PurpleSpider_PG_DSN  >  config file (database.dsn, or assembled from fields)
