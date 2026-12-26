@@ -26,95 +26,150 @@ func hasHangul(s string) bool {
 	return false
 }
 
-// assertKorean 은 라벨이 한글을 포함하고 중국어 한자는 없음을 단언한다.
-func assertKorean(t *testing.T, where, got string) {
+// assertEnglish asserts that a rendered skeleton string / error contains neither
+// Hangul nor Han characters: the source language of notify output is English, so
+// any CJK text in it means an untranslated (or regressed) literal.
+func assertEnglish(t *testing.T, where, got string) {
 	t.Helper()
 	if hasHan(got) {
-		t.Errorf("%s: 중국어 한자가 남아 있습니다: %q", where, got)
+		t.Errorf("%s: Han characters remain: %q", where, got)
 	}
-	if !hasHangul(got) {
-		t.Errorf("%s: 한글이 없습니다: %q", where, got)
+	if hasHangul(got) {
+		t.Errorf("%s: Hangul remains (expected English): %q", where, got)
 	}
 }
 
-// TestSeverityLabelLocalized 는 모든 심각도 enum 이 한국어 라벨로 나오는지 검사한다.
-// 라벨은 모든 알림 채널(telegram·email·html·markdown·webhook·feishu·dingtalk·wecom)이
-// 공유하므로, 하나라도 중국어로 되돌아가면 전 채널 메시지가 혼재된다.
+// withLang wires notify.Lang to a fixed language for the duration of the test.
+func withLang(t *testing.T, lang string) {
+	t.Helper()
+	prev := Lang
+	Lang = func() string { return lang }
+	t.Cleanup(func() { Lang = prev })
+}
+
+// TestSeverityLabelLocalized checks that every severity enum renders an English
+// label by default (Lang unwired), the Korean label when Lang is "ko", and English
+// for an unknown language. The labels are shared by every channel, so a regression
+// here mixes languages in every message.
 func TestSeverityLabelLocalized(t *testing.T) {
-	// 중국어 라벨(严重/高危/中危/低危) → 한국어(심각/높음/중간/낮음), UI status.severity 정합.
-	want := map[string]string{
-		"critical": "심각",
-		"high":     "높음",
-		"medium":   "중간",
-		"low":      "낮음",
+	wantEN := map[string]string{
+		"critical": "Critical",
+		"high":     "High",
+		"medium":   "Medium",
+		"low":      "Low",
 	}
-	for sev, label := range want {
+	for sev, label := range wantEN {
 		got := SeverityLabel(sev)
-		assertKorean(t, "SeverityLabel("+sev+")", got)
+		assertEnglish(t, "SeverityLabel("+sev+")", got)
 		if !strings.Contains(got, label) {
-			t.Errorf("SeverityLabel(%q)=%q, %q 를 포함해야 합니다", sev, got, label)
+			t.Errorf("SeverityLabel(%q)=%q, should contain %q", sev, got, label)
 		}
 	}
-	// 알 수 없는 심각도는 원문을 그대로 돌려준다(없는 값을 지어내지 않는다).
+	// Unknown severities are echoed as-is (no invented values).
 	if got := SeverityLabel("made_up"); got != "made_up" {
-		t.Errorf("알 수 없는 심각도는 원문 유지여야 합니다, 받은 값 %q", got)
+		t.Errorf("unknown severity should be kept as-is, got %q", got)
 	}
+
+	t.Run("ko", func(t *testing.T) {
+		withLang(t, "ko")
+		wantKO := map[string]string{
+			"critical": "심각",
+			"high":     "높음",
+			"medium":   "중간",
+			"low":      "낮음",
+		}
+		for sev, label := range wantKO {
+			got := SeverityLabel(sev)
+			if hasHan(got) || !strings.Contains(got, label) {
+				t.Errorf("ko SeverityLabel(%q)=%q, should contain %q", sev, got, label)
+			}
+		}
+	})
+
+	t.Run("unknown language falls back to English", func(t *testing.T) {
+		withLang(t, "xx")
+		if got := SeverityLabel("high"); got != "🟠 High" {
+			t.Errorf("unknown language should fall back to English, got %q", got)
+		}
+	})
 }
 
-// TestStatusLabelLocalized 는 처치 상태 9종이 전부 한국어로 나오는지 검사한다.
-// UI status.finding 네임스페이스(B4a)와 동일 표기여야 상태 변경 알림과 화면이 어긋나지 않는다.
+// TestStatusLabelLocalized checks all nine disposition statuses: English by default,
+// Korean when Lang is "ko" (matching the UI status.finding namespace).
 func TestStatusLabelLocalized(t *testing.T) {
-	want := map[string]string{
-		"pending":        "처리 대기",
-		"in_progress":    "처리 중",
-		"confirmed":      "확인됨",
-		"resolved":       "처리됨",
-		"fixed":          "수정됨",
-		"false_positive": "오탐",
-		"ignored":        "무시",
-		"duplicate":      "중복",
-		"risk_accepted":  "위험 수용",
+	wantEN := map[string]string{
+		"pending":        "Pending",
+		"in_progress":    "In progress",
+		"confirmed":      "Confirmed",
+		"resolved":       "Resolved",
+		"fixed":          "Fixed",
+		"false_positive": "False positive",
+		"ignored":        "Ignored",
+		"duplicate":      "Duplicate",
+		"risk_accepted":  "Risk accepted",
 	}
-	for status, label := range want {
+	for status, label := range wantEN {
 		got := StatusLabel(status)
-		assertKorean(t, "StatusLabel("+status+")", got)
+		assertEnglish(t, "StatusLabel("+status+")", got)
 		if got != label {
-			t.Errorf("StatusLabel(%q)=%q, %q 를 기대했습니다", status, got, label)
+			t.Errorf("StatusLabel(%q)=%q, expected %q", status, got, label)
 		}
 	}
-	// 알 수 없는 상태는 원문 그대로 회신(없는 라벨을 지어내지 않는다).
+	// Unknown statuses are echoed as-is (no invented labels).
 	if got := StatusLabel("weird_status"); got != "weird_status" {
-		t.Errorf("알 수 없는 상태는 원문 유지여야 합니다, 받은 값 %q", got)
+		t.Errorf("unknown status should be kept as-is, got %q", got)
 	}
+
+	t.Run("ko", func(t *testing.T) {
+		withLang(t, "ko")
+		wantKO := map[string]string{
+			"pending":        "처리 대기",
+			"in_progress":    "처리 중",
+			"confirmed":      "확인됨",
+			"resolved":       "처리됨",
+			"fixed":          "수정됨",
+			"false_positive": "오탐",
+			"ignored":        "무시",
+			"duplicate":      "중복",
+			"risk_accepted":  "위험 수용",
+		}
+		for status, label := range wantKO {
+			if got := StatusLabel(status); got != label {
+				t.Errorf("ko StatusLabel(%q)=%q, expected %q", status, got, label)
+			}
+		}
+	})
 }
 
-// TestItemTitlePlaceholderLocalized 는 이름·유형이 모두 빈 항목의 대체 제목이
-// 한국어 자리표시자(이름 없는 취약점)인지 검사한다. 절대 빈 제목을 내보내지 않는다.
+// TestItemTitlePlaceholderLocalized checks that an item with neither name nor class
+// gets an English placeholder title; an empty title is never emitted.
 func TestItemTitlePlaceholderLocalized(t *testing.T) {
 	got := Item{}.Title()
-	assertKorean(t, "Item{}.Title()", got)
-	// 이름이 있으면 그 이름을, 유형만 있으면 유형을 우선한다(대체 로직 미회귀 확인).
+	assertEnglish(t, "Item{}.Title()", got)
+	if got == "" {
+		t.Error("placeholder title must not be empty")
+	}
+	// Name wins when present; class is the fallback (fallback logic must not regress).
+	// Korean input is intentional: names come from user/target data in any language.
 	if n := (Item{Name: "로그인 SQLi"}).Title(); n != "로그인 SQLi" {
-		t.Errorf("이름 우선 로직이 깨졌습니다, 받은 값 %q", n)
+		t.Errorf("name-first logic is broken, got %q", n)
 	}
 	if v := (Item{VulnClass: "XSS"}).Title(); v != "XSS" {
-		t.Errorf("유형 대체 로직이 깨졌습니다, 받은 값 %q", v)
+		t.Errorf("class fallback logic is broken, got %q", v)
 	}
 }
 
-// TestAssetLineLocalized 는 자산 나열 문구의 구분자·총수 표기가 한국어/ASCII 인지 검사한다.
-// 중국어 구두점(、)·等·个 가 되돌아오면 알림 본문에 혼재가 생긴다.
+// TestAssetLineLocalized checks the asset list separator and the total-count
+// annotation are English/ASCII.
 func TestAssetLineLocalized(t *testing.T) {
-	// 상한 이하: 전부 나열, ASCII 쉼표 구분자.
+	// At or below the limit: list everything, ASCII comma separator.
 	if got := assetLine([]string{"a.example.com", "b.example.com"}, 3); got != "a.example.com, b.example.com" {
-		t.Errorf("구분자가 ASCII 쉼표여야 합니다, 받은 값 %q", got)
+		t.Errorf("separator should be an ASCII comma, got %q", got)
 	}
-	// 상한 초과: 앞 limit 개 + 한국어 "등 N개"(N 은 전체 개수).
+	// Above the limit: first `limit` entries + total count (N is the full count).
 	got := assetLine([]string{"a", "b", "c", "d", "e"}, 2)
-	if hasHan(got) {
-		t.Errorf("자산 나열에 중국어 한자가 남았습니다: %q", got)
-	}
-	if !strings.Contains(got, "등 5개") {
-		t.Errorf("전체 개수 5 를 '등 5개'로 표기해야 합니다, 받은 값 %q", got)
+	assertEnglish(t, "assetLine", got)
+	if !strings.HasPrefix(got, "a, b ") || !strings.Contains(got, "(5 total)") {
+		t.Errorf("should list a, b and annotate the total as '(5 total)', got %q", got)
 	}
 }

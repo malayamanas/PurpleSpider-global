@@ -249,7 +249,7 @@ func TestEmailSendRefusesPlaintextCredentials(t *testing.T) {
 		t.Skip("local DNS resolved to a local server, skipping (does not affect other cases)")
 	}
 	// 连不上 或 被拒发凭据都算通过这条断言；关键是**不能**静默把密码发出去。
-	if !IsPermanent(err) && !strings.Contains(err.Error(), "연결") {
+	if !IsPermanent(err) && !strings.Contains(err.Error(), "connect") {
 		t.Logf("error: %v (failing to connect to a non-localhost host is expected)", err)
 	}
 }
