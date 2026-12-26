@@ -47,7 +47,7 @@ func TestSystemBlockMessagePreservedIsBrainInput(t *testing.T) {
 	got := systemBlockMessage("<reason>")
 	want := "【PurpleSpider 平台管控·非目标防御】[PurpleSpider platform control, not a target-side defense] This call was blocked by the platform. Reason: <reason>. This operation is forbidden."
 	if got != want {
-		t.Errorf("systemBlockMessage framing drifted (F14 두뇌 보존 — 원문 유지해야 함):\n got %q\nwant %q", got, want)
+		t.Errorf("systemBlockMessage framing drifted (F14 brain preservation - must keep the original text):\n got %q\nwant %q", got, want)
 	}
 }
 
