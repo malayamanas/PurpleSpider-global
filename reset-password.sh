@@ -146,6 +146,27 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
 SQL
 )
 
+# redact_dsn prints a DSN with any password masked, for display only:
+# URI userinfo (scheme://user:pass@host), keyword form (password=...) and the
+# query parameter (?password=...).
+redact_dsn() {
+  printf '%s' "$1" | sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#; s#([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]=)[^ &]*#\1***#g'
+}
+
+# split_uri_dsn_password: for a URI DSN with a password in its userinfo, export
+# the (percent-decoded) password as PGPASSWORD and strip it from DSN, so the
+# password never appears in psql's argv. Runs in the current shell (no command
+# substitution) so the export survives. Any other DSN is left unchanged.
+split_uri_dsn_password() {
+  local re='^([A-Za-z][A-Za-z0-9+.-]*://[^:/@]*):([^@]*)@(.*)$'
+  if [[ "$DSN" =~ $re ]]; then
+    local pw="${BASH_REMATCH[2]}"
+    printf -v PGPASSWORD '%b' "${pw//%/\\x}"
+    export PGPASSWORD
+    DSN="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+  fi
+}
+
 # ---- 실행 -----------------------------------------------------------------
 if [[ "$MODE" == "local" ]]; then
   # 접속 정보 우선순위: 명령행 > --dsn/$PurpleSpider_PG_DSN > config.json
@@ -164,8 +185,9 @@ if [[ "$MODE" == "local" ]]; then
 
   declare -a PSQL_ARGS=()
   if [[ -n "$DSN" ]]; then
+    target="$(redact_dsn "$DSN")"
+    split_uri_dsn_password
     PSQL_ARGS=("$DSN")
-    target="$DSN"
   else
     [[ -n "$USER"   ]] || die "No database user (-U), and no valid config.json/DSN"
     [[ -n "$DBNAME" ]] || die "No database name (-d), and no valid config.json/DSN"
