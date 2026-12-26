@@ -132,7 +132,7 @@ func (s *Server) pgCreateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	rules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, errTaskTemplateRuleInvalid+err.Error())
+		writeErr(w, http.StatusBadRequest, trMsg(errTaskTemplateRuleInvalid)+err.Error())
 		return
 	}
 	template, err := pg.CreateTaskTemplate(db.TaskTemplateInput{
@@ -182,7 +182,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	if rulesPresent {
 		rules, err := buildTaskInterceptRules(req.InterceptRules)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, errTaskTemplateRuleInvalid+err.Error())
+			writeErr(w, http.StatusBadRequest, trMsg(errTaskTemplateRuleInvalid)+err.Error())
 			return
 		}
 		patch.SetInterceptRules = true

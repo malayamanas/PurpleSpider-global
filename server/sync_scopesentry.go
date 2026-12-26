@@ -40,11 +40,11 @@ const (
 	errSSParseTasksPrefix     = "Failed to parse the task list: "
 	errSSDimension            = "The dimension value must be either project or task"
 	errSSTargetsEmpty         = "targets cannot be empty"
-	warnSSProjectMetaFmt      = "프로젝트 %s 의 상세 정보를 가져오지 못했습니다: %v"
-	warnSSCompanyCreateFmt    = "회사 %s 생성에 실패했습니다: %v"
-	warnSSUnknownAssetPrefix  = "알 수 없는 자산 유형이라 건너뛰었습니다: "
+	warnSSProjectMetaFmt      = "Failed to fetch details for project %s: %v"
+	warnSSCompanyCreateFmt    = "Failed to create company %s: %v"
+	warnSSUnknownAssetPrefix  = "Skipped an unknown asset type: "
 	errSSFetchFmt             = "Failed to fetch asset %s(%s): %v"
-	warnSSTruncatedFmt        = "%s(%s) 가 %d 건 상한에 도달해 잘렸습니다"
+	warnSSTruncatedFmt        = "%s(%s) reached the %d-item limit and was truncated"
 	errSSParseSubdomainPrefix = "Failed to parse the subdomain response: "
 	errSSParseAppPrefix       = "Failed to parse the app response: "
 	errSSParseServicePrefix   = "Failed to parse the service response: "
@@ -207,7 +207,7 @@ func (s *Server) syncSSProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	text, err := cl.Call(ctx, "list_projects_data", args)
 	if err != nil {
-		writeErr(w, 502, errSSListProjectsPrefix+err.Error())
+		writeErr(w, 502, trMsg(errSSListProjectsPrefix)+err.Error())
 		return
 	}
 	// {result:{All:[{id,name,logo,AssetCount,tag}], <tag>:[...]}, tag:{...}}
@@ -216,7 +216,7 @@ func (s *Server) syncSSProjects(w http.ResponseWriter, r *http.Request) {
 		Tag    map[string]int             `json:"tag"`
 	}
 	if err := json.Unmarshal([]byte(text), &env); err != nil {
-		writeErr(w, 502, errSSParseProjectsPrefix+err.Error())
+		writeErr(w, 502, trMsg(errSSParseProjectsPrefix)+err.Error())
 		return
 	}
 	projects := json.RawMessage("[]")
@@ -250,14 +250,14 @@ func (s *Server) syncSSTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	text, err := cl.Call(ctx, "list_tasks", args)
 	if err != nil {
-		writeErr(w, 502, errSSListTasksPrefix+err.Error())
+		writeErr(w, 502, trMsg(errSSListTasksPrefix)+err.Error())
 		return
 	}
 	var env struct {
 		List json.RawMessage `json:"list"`
 	}
 	if err := json.Unmarshal([]byte(text), &env); err != nil {
-		writeErr(w, 502, errSSParseTasksPrefix+err.Error())
+		writeErr(w, 502, trMsg(errSSParseTasksPrefix)+err.Error())
 		return
 	}
 	tasks := env.List
@@ -330,11 +330,11 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 			if req.CreateCompany {
 				name, roots, perr := s.ssProjectMeta(ctx, cl, target)
 				if perr != nil {
-					warnings = append(warnings, fmt.Sprintf(warnSSProjectMetaFmt, target, perr))
+					warnings = append(warnings, fmt.Sprintf(trMsg(warnSSProjectMetaFmt), target, perr))
 				} else if name != "" {
 					cid, cerr := cs.UpsertByName(name)
 					if cerr != nil {
-						warnings = append(warnings, fmt.Sprintf(warnSSCompanyCreateFmt, name, cerr))
+						warnings = append(warnings, fmt.Sprintf(trMsg(warnSSCompanyCreateFmt), name, cerr))
 					} else {
 						companies = append(companies, name)
 						madeCompany = true
@@ -351,7 +351,7 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 		for _, at := range req.AssetTypes {
 			ssType, ok := map[string]string{"subdomain": "subdomain", "service": "asset", "app": "app"}[at]
 			if !ok {
-				warnings = append(warnings, warnSSUnknownAssetPrefix+at)
+				warnings = append(warnings, trMsg(warnSSUnknownAssetPrefix)+at)
 				continue
 			}
 			items, truncated, ferr := s.ssPageAll(ctx, cl, ssType, filter, pageSize)
@@ -360,7 +360,7 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if truncated {
-				warnings = append(warnings, fmt.Sprintf(warnSSTruncatedFmt, at, target, syncMaxPerType))
+				warnings = append(warnings, fmt.Sprintf(trMsg(warnSSTruncatedFmt), at, target, syncMaxPerType))
 			}
 			for _, raw := range items {
 				if e := s.ssIngest(as, at, raw, synced); e != "" {
@@ -453,7 +453,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			IP    []string `json:"ip"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return errSSParseSubdomainPrefix + err.Error()
+			return trMsg(errSSParseSubdomainPrefix) + err.Error()
 		}
 		if it.Host == "" {
 			return ""
@@ -477,7 +477,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			ICP         string `json:"icp"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return errSSParseAppPrefix + err.Error()
+			return trMsg(errSSParseAppPrefix) + err.Error()
 		}
 		if it.Name == "" {
 			return ""
@@ -499,7 +499,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			Icon     string   `json:"icon"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return errSSParseServicePrefix + err.Error()
+			return trMsg(errSSParseServicePrefix) + err.Error()
 		}
 		if it.Service == "http" || it.URL != "" {
 			if it.URL == "" {

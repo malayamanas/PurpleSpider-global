@@ -107,10 +107,10 @@ func TestTaskContextHeaderTruncatesLongGoal(t *testing.T) {
 func TestTriggerSynthesisFramingPreserved(t *testing.T) {
 	// 작업 컨텍스트 헤더의 목표 프레이밍(（目标：…）) 보존 — 입력에 CJK 를 안 넣어 프레이밍만 검증.
 	if h := taskContextHeader(7, "d", "g"); !strings.Contains(h, "(goal: ") {
-		t.Fatalf("작업 컨텍스트 헤더의 목표 프레이밍이 바뀌었습니다(두뇌 입력 번역 금지): %q", h)
+		t.Fatalf("the goal framing of the task context header changed: %q", h)
 	}
 	// by-task 머지 안내 프레이밍 보존.
 	if out := mergeTriggeredRuns(sameTaskFires(3)); !strings.Contains(out.message, "this session merges") {
-		t.Fatalf("by-task 머지 안내 프레이밍이 바뀌었습니다(두뇌 입력 번역 금지): %q", out.message)
+		t.Fatalf("the by-task merge notice framing changed: %q", out.message)
 	}
 }

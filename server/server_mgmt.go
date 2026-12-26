@@ -92,25 +92,25 @@ const (
 
 	// MCP
 	errMgmtMCPNotFound      = "MCP not found"
-	errMgmtToolDiscoverFail = "도구 발견에 실패했습니다: " // 뒤에 err.Error()
+	errMgmtToolDiscoverFail = "Tool discovery failed: " // 뒤에 err.Error()
 
 	// 스킬 업로드
 	errMgmtSkillNameInvalid = "The skill name is invalid"
 	errMgmtSkillNoFile      = "No file was uploaded (form field file) or it exceeded the size limit"
 	errMgmtSkillNoMDInZip   = "SKILL.md was not found inside the archive"
-	errMgmtSkillReadMDFail  = "SKILL.md 를 읽지 못했습니다: " // 뒤에 err.Error()
+	errMgmtSkillReadMDFail  = "Failed to read SKILL.md: " // 뒤에 err.Error()
 	errMgmtSkillNamePre     = "The skill name is invalid (taken from the name field in SKILL.md): "
 	errMgmtSkillNamePost    = " (max 64 characters, must start with a letter, may contain only lowercase letters, digits, hyphens, or non-ASCII letters such as Hangul; spaces, dots, and path separators are not allowed)"
 	// "이미 존재" 는 web system/skills/page.tsx 가 includes("이미 존재") 로 덮어쓰기 흐름을
 	// 띄우는 교차 스택 센티넬이다. 이 접두어를 바꾸면 프론트 미러도 함께 고쳐야 한다.
 	errMgmtSkillExistsPre    = "The skill already exists: "
 	errMgmtSkillExistsPost   = " (To overwrite, confirm and try again)"
-	errMgmtSkillZipBadPath   = "압축 파일에 잘못된 경로가 들어 있습니다 " // 뒤에 항목 이름 + ": " + 사유
+	errMgmtSkillZipBadPath   = "The archive contains an invalid path " // 뒤에 항목 이름 + ": " + 사유
 	errMgmtSkillZipTooMany   = "The archive contains too many files"
-	errMgmtSkillFileTooLarge = "파일이 너무 큽니다: " // 뒤에 경로
+	errMgmtSkillFileTooLarge = "File is too large: " // 뒤에 경로
 	errMgmtSkillZipTooLarge  = "The uncompressed size is too large"
 	errMgmtSkillNoMDAfter    = "SKILL.md is missing after extraction"
-	errMgmtSkillInstallFail  = "설치에 실패했습니다: " // 뒤에 err.Error()
+	errMgmtSkillInstallFail  = "Installation failed: " // 뒤에 err.Error()
 
 	// LLM 설정 삭제
 	errMgmtLLMActiveDelete = "The currently active LLM configuration cannot be deleted. Activate a different configuration first"
@@ -119,14 +119,14 @@ const (
 
 	// LLM 연결 테스트·모델 목록 조회 (pgListModels)
 	errMgmtNoAPIKey      = "No API Key was provided"
-	errMgmtBuildReqFail  = "요청을 만들지 못했습니다: "       // 뒤에 err.Error()
-	errMgmtReqFail       = "요청에 실패했습니다: "          // 뒤에 err.Error()
-	errMgmtAPIReturned   = "API 가 %d 를 반환했습니다: %s" // fmt.Sprintf
-	errMgmtParseRespFail = "응답을 해석하지 못했습니다: "      // 뒤에 err.Error()
+	errMgmtBuildReqFail  = "Failed to build the request: "  // 뒤에 err.Error()
+	errMgmtReqFail       = "Request failed: "               // 뒤에 err.Error()
+	errMgmtAPIReturned   = "API returned %d: %s"            // fmt.Sprintf
+	errMgmtParseRespFail = "Failed to parse the response: " // 뒤에 err.Error()
 	errMgmtNoModelList   = "Failed to retrieve the model list"
 
 	// 프롬프트 템플릿 편집기 (validateTemplate)
-	errMgmtTmplSyntax  = "템플릿 문법 오류: " // 뒤에 err.Error()
+	errMgmtTmplSyntax  = "Template syntax error: " // 뒤에 err.Error()
 	errMgmtTmplVarPre  = "Variable {{."
 	errMgmtTmplVarPost = "}} is not in this agent's allowlist"
 )
@@ -849,7 +849,7 @@ func (s *Server) pgUpdateTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cur == nil {
-		writeErr(w, 404, errMgmtToolNotFound+key)
+		writeErr(w, 404, trMsg(errMgmtToolNotFound)+key)
 		return
 	}
 	var body struct {
@@ -906,7 +906,7 @@ func (s *Server) pgResetTool(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	}
-	writeErr(w, 404, errMgmtNotBuiltinTool+key)
+	writeErr(w, 404, trMsg(errMgmtNotBuiltinTool)+key)
 }
 
 // ---------- mcp ----------
@@ -997,7 +997,7 @@ func (s *Server) pgRefreshMCP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	if err := s.discoverAndCacheMCP(ctx, target); err != nil {
-		writeErr(w, 502, errMgmtToolDiscoverFail+err.Error())
+		writeErr(w, 502, trMsg(errMgmtToolDiscoverFail)+err.Error())
 		return
 	}
 	tools, _ := pg.MCPToolsDetailed(id)
@@ -1405,7 +1405,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 	// derive + validate the skill name from the SKILL.md frontmatter.
 	md, err := readZipEntry(skillMD.f)
 	if err != nil {
-		writeErr(w, 400, errMgmtSkillReadMDFail+err.Error())
+		writeErr(w, 400, trMsg(errMgmtSkillReadMDFail)+err.Error())
 		return
 	}
 	name := skillNameFromFrontmatter(md)
@@ -1417,14 +1417,14 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		name = strings.TrimSuffix(base, path.Ext(base))
 	}
 	if !validSkillName(name) {
-		writeErr(w, 400, errMgmtSkillNamePre+name+errMgmtSkillNamePost)
+		writeErr(w, 400, trMsg(errMgmtSkillNamePre)+name+trMsg(errMgmtSkillNamePost))
 		return
 	}
 
 	skillPath := filepath.Join(s.skillDir, name)
 	overwrite := r.URL.Query().Get("overwrite") == "true"
 	if _, err := os.Stat(skillPath); err == nil && !overwrite {
-		writeErr(w, 409, errMgmtSkillExistsPre+name+errMgmtSkillExistsPost)
+		writeErr(w, 409, trMsg(errMgmtSkillExistsPre)+name+trMsg(errMgmtSkillExistsPost))
 		return
 	}
 
@@ -1452,7 +1452,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		clean, msg := skillRelPath(rel)
 		if msg != "" {
-			writeErr(w, 400, errMgmtSkillZipBadPath+e.name+": "+msg)
+			writeErr(w, 400, trMsg(errMgmtSkillZipBadPath)+e.name+": "+msg)
 			return
 		}
 		if entries++; entries > maxSkillEntries {
@@ -1460,7 +1460,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if f.UncompressedSize64 > maxSkillFileBytes {
-			writeErr(w, 400, errMgmtSkillFileTooLarge+rel)
+			writeErr(w, 400, trMsg(errMgmtSkillFileTooLarge)+rel)
 			return
 		}
 		dst := filepath.Join(tmp, clean)
@@ -1501,7 +1501,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		_ = os.RemoveAll(skillPath)
 	}
 	if err := os.Rename(tmp, skillPath); err != nil {
-		writeErr(w, 500, errMgmtSkillInstallFail+err.Error())
+		writeErr(w, 500, trMsg(errMgmtSkillInstallFail)+err.Error())
 		return
 	}
 	writeJSON(w, 201, map[string]any{"name": name, "files": entries})
@@ -2134,19 +2134,19 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	for _, c := range candidates {
 		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, c.url, nil)
 		if err != nil {
-			lastErr = errMgmtBuildReqFail + err.Error()
+			lastErr = trMsg(errMgmtBuildReqFail) + err.Error()
 			continue
 		}
 		httpReq.Header = c.hdr
 		resp, err := client.Do(httpReq)
 		if err != nil {
-			lastErr = errMgmtReqFail + err.Error()
+			lastErr = trMsg(errMgmtReqFail) + err.Error()
 			continue
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Sprintf(errMgmtAPIReturned, resp.StatusCode, string(body[:min(len(body), 512)]))
+			lastErr = fmt.Sprintf(trMsg(errMgmtAPIReturned), resp.StatusCode, string(body[:min(len(body), 512)]))
 			continue
 		}
 		// Both OpenAI and Anthropic return {"data": [{"id": "..."},...]}.
@@ -2156,7 +2156,7 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
-			lastErr = errMgmtParseRespFail + err.Error()
+			lastErr = trMsg(errMgmtParseRespFail) + err.Error()
 			continue
 		}
 		models := make([]string, 0, len(parsed.Data))
@@ -2176,7 +2176,7 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if lastErr == "" {
-		lastErr = errMgmtNoModelList
+		lastErr = trMsg(errMgmtNoModelList)
 	}
 	writeJSON(w, 200, map[string]any{"ok": false, "error": lastErr})
 }
@@ -2188,8 +2188,8 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 // (see agent.nowStr, rendered fresh each turn), so a prompt may always reference
 // {{.Now}} — e.g. subtract it from a fixed start stamp to reason about elapsed time.
 var globalPromptVars = []db.PromptVar{
-	{Name: "Now", Description: "서버 현재 시각(실행할 때마다 실시간으로 갱신되며, 고정된 시작 시각에서 빼면 경과 시간을 계산할 수 있습니다)", Example: "2026-08-11 14:30:00 CST", Source: "runtime"},
-	{Name: "DataDir", Description: "서버 데이터 루트 디렉터리(모든 작업/대화 산출물의 루트이며, 각 에이전트는 그 아래 하위 디렉터리에 실제로 기록합니다. 예: <DataDir>/<taskID>)", Example: "/app/data", Source: "runtime"},
+	{Name: "Now", Description: "Current server time (refreshed live on every run; subtract a fixed start time from it to compute elapsed time)", Example: "2026-08-11 14:30:00 CST", Source: "runtime"},
+	{Name: "DataDir", Description: "Server data root directory (the root of all task/conversation output; each agent actually writes to a subdirectory under it, e.g. <DataDir>/<taskID>)", Example: "/app/data", Source: "runtime"},
 }
 
 // withGlobalVars appends the universal runtime vars onto an agent's own catalog,
@@ -2217,7 +2217,7 @@ func withGlobalVars(vars []db.PromptVar) []db.PromptVar {
 func validateTemplate(tmpl string, catalog []db.PromptVar) string {
 	t, err := template.New("p").Option("missingkey=error").Parse(tmpl)
 	if err != nil {
-		return errMgmtTmplSyntax + err.Error()
+		return trMsg(errMgmtTmplSyntax) + err.Error()
 	}
 	allowed := map[string]bool{}
 	for _, v := range catalog {

@@ -10,7 +10,7 @@ import (
 )
 
 // conversations.go 의 대화(채팅) API 에러 응답을 한국어로 유지하는 회귀 방어 테스트다.
-// 한국어 판정은 F3a 가 만든 assertKoreanError(한글 포함·중국어 한자 0)를 재사용한다.
+// 한국어 판정은 F3a 가 만든 assertEnglishMessage(한글 포함·중국어 한자 0)를 재사용한다.
 
 // TestConversationErrorConstantsLocalized 는 응답 상수 12종이 전부 한국어임을 단언한다.
 // 핸들러는 s.pg(w)(DB)를 먼저 거쳐 DB 없는 이 호스트에서 끝까지 못 도므로, 상수 자체를
@@ -34,7 +34,7 @@ func TestConversationErrorConstantsLocalized(t *testing.T) {
 		{"busy", convErrBusy},
 	}
 	for _, c := range cases {
-		assertKoreanError(t, c.name, c.msg)
+		assertEnglishMessage(t, c.name, c.msg)
 	}
 }
 
@@ -51,31 +51,31 @@ func TestDecodeConversationRequestTooLargeLocalized(t *testing.T) {
 		Title string `json:"title"`
 	}
 	if decodeConversationRequest(rec, req, &dst) {
-		t.Fatal("본문이 한도를 넘었는데 decodeConversationRequest 가 true 를 돌려줬다")
+		t.Fatal("decodeConversationRequest returned true although the body exceeded the limit")
 	}
 	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("상태 코드 = %d, 기대 = %d", rec.Code, http.StatusRequestEntityTooLarge)
+		t.Fatalf("status code = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
 	}
 	var resp struct {
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("응답 JSON 파싱 실패: %v (본문=%q)", err, rec.Body.String())
+		t.Fatalf("failed to parse the response JSON: %v (body=%q)", err, rec.Body.String())
 	}
 	if resp.Error != convErrRequestTooLarge {
-		t.Fatalf("응답 error = %q, 기대 = %q", resp.Error, convErrRequestTooLarge)
+		t.Fatalf("response error = %q, want %q", resp.Error, convErrRequestTooLarge)
 	}
-	assertKoreanError(t, "decode.too_large.response", resp.Error)
+	assertEnglishMessage(t, "decode.too_large.response", resp.Error)
 }
 
 // TestConversationDefaultTitlesLocalized 는 대화 기본 제목 두 상수(F8)가 한국어이고 서로
 // 구별됨을 단언한다. convDefaultTitle 은 생성 기본값이자 자동 제목 분기의 센티넬이므로,
 // 중국어 "新对话" 로 되돌아가면 사용자가 대화 목록·삭제 다이얼로그에서 중국어를 보게 된다.
 func TestConversationDefaultTitlesLocalized(t *testing.T) {
-	assertKoreanError(t, "default_title", convDefaultTitle)
-	assertKoreanError(t, "attachment_title", convAttachmentTitle)
+	assertEnglishMessage(t, "default_title", convDefaultTitle)
+	assertEnglishMessage(t, "attachment_title", convAttachmentTitle)
 	if convDefaultTitle == convAttachmentTitle {
-		t.Fatal("기본 제목과 첨부 기본 제목이 같으면 안 된다")
+		t.Fatal("the default title and the attachment default title must differ")
 	}
 }
 
@@ -84,13 +84,18 @@ func TestConversationDefaultTitlesLocalized(t *testing.T) {
 // 기본값과 센티넬이 같은 상수라 둘이 어긋나 자동 제목이 안 붙는 회귀를 막는다.
 func TestIsDefaultConversationTitle(t *testing.T) {
 	if !isDefaultConversationTitle("") {
-		t.Fatal("빈 제목은 자동 제목 대상이어야 한다")
+		t.Fatal("an empty title should get the automatic title")
 	}
 	if !isDefaultConversationTitle(convDefaultTitle) {
-		t.Fatalf("생성 기본값 %q 는 자동 제목 대상이어야 한다", convDefaultTitle)
+		t.Fatalf("the creation default %q should get the automatic title", convDefaultTitle)
 	}
-	if isDefaultConversationTitle("사용자가 지은 제목") {
-		t.Fatal("사용자가 지은 제목은 자동 제목 대상이 아니어야 한다")
+	// Conversations created by older Korean-default builds still carry the old
+	// default title and must keep getting the automatic title.
+	if !isDefaultConversationTitle(convLegacyDefaultTitleKo) {
+		t.Fatalf("legacy default title %q should get the automatic title", convLegacyDefaultTitleKo)
+	}
+	if isDefaultConversationTitle("A title the user chose") {
+		t.Fatal("a title the user chose must not get the automatic title")
 	}
 }
 
@@ -98,13 +103,13 @@ func TestIsDefaultConversationTitle(t *testing.T) {
 // 단언한다. 이 값들은 finding_retests.error 컬럼에 저장돼 재검증 패널 item.error 로
 // 노출되므로, 중국어로 되돌아가면 사용자가 패널에서 중국어 사유를 보게 된다.
 func TestConversationRetestReasonsLocalized(t *testing.T) {
-	assertKoreanError(t, "retest_failed_to_start", convRetestFailedToStart)
-	assertKoreanError(t, "retest_status_read_failed", convRetestStatusReadFailed)
-	assertKoreanError(t, "retest_stopped_or_closed", convRetestStoppedOrClosed)
+	assertEnglishMessage(t, "retest_failed_to_start", convRetestFailedToStart)
+	assertEnglishMessage(t, "retest_status_read_failed", convRetestStatusReadFailed)
+	assertEnglishMessage(t, "retest_stopped_or_closed", convRetestStoppedOrClosed)
 }
 
 // TestTranscriptErrorSummaryLocalized 는 활동 전사 오류 래퍼(F9)를 핀 고정한다. 채팅 턴
-// (라벨 없음)과 작업 메인 에이전트("메인 에이전트") 두 호출이 같은 "(…오류: …)" 형태로
+// (라벨 없음)과 작업 메인 에이전트("main agent") 두 호출이 같은 "(…오류: …)" 형태로
 // 나오고, 안쪽 err 원문은 그대로 보존되며 래퍼에 중국어 한자·전각 부호가 없어야 한다.
 func TestTranscriptErrorSummaryLocalized(t *testing.T) {
 	cases := []struct {
@@ -113,24 +118,24 @@ func TestTranscriptErrorSummaryLocalized(t *testing.T) {
 		errm  string
 		want  string
 	}{
-		{"chat_turn", "", "connection reset", "(오류: connection reset)"},
-		{"main_agent", "메인 에이전트", "connection reset", "(메인 에이전트 오류: connection reset)"},
+		{"chat_turn", "", "connection reset", "(error: connection reset)"},
+		{"main_agent", "main agent", "connection reset", "(main agent error: connection reset)"},
 	}
 	for _, c := range cases {
 		got := transcriptErrorSummary(c.label, c.errm)
 		if got != c.want {
-			t.Fatalf("%s: transcriptErrorSummary = %q, 기대 = %q", c.name, got, c.want)
+			t.Fatalf("%s: transcriptErrorSummary = %q, want %q", c.name, got, c.want)
 		}
 		if !strings.Contains(got, c.errm) {
-			t.Fatalf("%s: err 원문이 보존되지 않았습니다: %q", c.name, got)
+			t.Fatalf("%s: the original err text was not preserved: %q", c.name, got)
 		}
 		// 전각 괄호·콜론이 ASCII 로 치환됐는지 확인한다(F1·fluent-korean 방침).
 		if strings.ContainsAny(got, "（）：") {
-			t.Fatalf("%s: 전각 부호가 남아 있습니다: %q", c.name, got)
+			t.Fatalf("%s: full-width punctuation remains: %q", c.name, got)
 		}
 		// 래퍼 라벨에 한글이 있고 중국어 한자가 없어야 한다(err 원문은 검사 대상이 아니라
 		// ASCII 로 고정). 라벨이 없는 채팅 턴도 "오류" 한글을 포함한다.
 		wrapper := strings.ReplaceAll(got, c.errm, "")
-		assertKoreanError(t, c.name+".wrapper", wrapper)
+		assertEnglishMessage(t, c.name+".wrapper", wrapper)
 	}
 }

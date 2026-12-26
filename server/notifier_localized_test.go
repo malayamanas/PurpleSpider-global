@@ -32,7 +32,7 @@ func TestNotifierDeliveryReasonsLocalized(t *testing.T) {
 		{"batchAllUnparseable", fmt.Sprintf(errDeliveryBatchAllUnparseable, 2)},
 	}
 	for _, c := range cases {
-		assertKoreanError(t, c.label, c.msg)
+		assertEnglishMessage(t, c.label, c.msg)
 	}
 }
 
@@ -42,18 +42,18 @@ func TestNotifierDeliveryReasonsLocalized(t *testing.T) {
 func TestNotifierParseSnapshotErrorsLocalized(t *testing.T) {
 	// Empty snapshot.
 	if _, err := parseSnapshot(&db.NotificationDelivery{ID: 7}); err == nil {
-		t.Fatal("빈 스냅샷이 오류 없이 통과해서는 안 됩니다")
+		t.Fatal("an empty snapshot must not pass without an error")
 	} else {
-		assertKoreanError(t, "parseSnapshot.empty", err.Error())
+		assertEnglishMessage(t, "parseSnapshot.empty", err.Error())
 		if !strings.Contains(err.Error(), "7") {
-			t.Fatalf("parseSnapshot.empty: 전달 항목 ID 7 이 메시지에 없습니다: %q", err.Error())
+			t.Fatalf("parseSnapshot.empty: delivery item ID 7 is missing from the message: %q", err.Error())
 		}
 	}
 	// Malformed JSON snapshot.
 	if _, err := parseSnapshot(&db.NotificationDelivery{ID: 9, Snapshot: []byte("{bad")}); err == nil {
-		t.Fatal("깨진 JSON 스냅샷이 오류 없이 통과해서는 안 됩니다")
+		t.Fatal("a broken JSON snapshot must not pass without an error")
 	} else {
-		assertKoreanError(t, "parseSnapshot.malformed", err.Error())
+		assertEnglishMessage(t, "parseSnapshot.malformed", err.Error())
 	}
 }
 
@@ -65,8 +65,8 @@ func TestNotifierRenderBatchAllUnparseableLocalized(t *testing.T) {
 	n := &Notifier{}
 	deliveries := []*db.NotificationDelivery{{ID: 1}, {ID: 2}}
 	if _, _, err := n.renderBatch(context.Background(), deliveries, "", 30); err == nil {
-		t.Fatal("모든 스냅샷이 해석 불가일 때 오류가 나와야 합니다")
+		t.Fatal("an error is expected when no snapshot can be parsed")
 	} else {
-		assertKoreanError(t, "renderBatch.allUnparseable", err.Error())
+		assertEnglishMessage(t, "renderBatch.allUnparseable", err.Error())
 	}
 }

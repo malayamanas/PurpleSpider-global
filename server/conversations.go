@@ -35,17 +35,17 @@ const (
 // 이 묶음 밖이다(F10·저널 참조). 로그·주석은 BRIEF 방침상 최하위.
 const (
 	convErrRequestTooLarge = "The request body is too large"
-	convErrAgentKeyEmpty   = "agent_key 는 비어 있을 수 없습니다"
-	convErrAgentKeyTooLong = "agent_key 는 최대 %d자까지 입력할 수 있습니다"
-	convErrAgentNotFound   = "에이전트를 찾을 수 없습니다"
-	convErrLLMProfile      = "지정한 LLM 설정이 존재하지 않거나 API Key 가 설정되지 않았습니다"
-	convErrTitleTooLong    = "제목은 최대 %d자까지 입력할 수 있습니다"
-	convErrTitleOrPinned   = "title 또는 pinned 중 하나 이상을 제공해야 합니다"
-	convErrTitleEmpty      = "제목은 비어 있을 수 없습니다"
-	convErrBadConvID       = "대화 id 가 올바르지 않습니다"
-	convErrIDsCount        = "ids 개수는 1에서 %d 사이여야 합니다"
-	convErrMessageEmpty    = "메시지는 비어 있을 수 없습니다"
-	convErrBusy            = "이 대화가 이전 메시지를 처리하고 있습니다. 잠시 기다려 주세요"
+	convErrAgentKeyEmpty   = "agent_key cannot be empty"
+	convErrAgentKeyTooLong = "agent_key can be at most %d characters"
+	convErrAgentNotFound   = "Agent not found"
+	convErrLLMProfile      = "The specified LLM configuration does not exist or has no API Key set"
+	convErrTitleTooLong    = "The title can be at most %d characters"
+	convErrTitleOrPinned   = "Provide at least one of title or pinned"
+	convErrTitleEmpty      = "The title cannot be empty"
+	convErrBadConvID       = "The conversation id is invalid"
+	convErrIDsCount        = "The number of ids must be between 1 and %d"
+	convErrMessageEmpty    = "The message cannot be empty"
+	convErrBusy            = "This conversation is still processing the previous message. Please wait"
 )
 
 // 대화 기본 제목. convDefaultTitle 은 표시 문구이자 센티넬이다. 대화를 만들 때 제목으로
@@ -53,8 +53,11 @@ const (
 // (sendConversationMessage). 대입하는 쪽과 비교하는 쪽이 어긋나면 자동 제목 분기가
 // 깨지므로 한 상수로 묶는다. convAttachmentTitle 은 첨부만 보낸 첫 메시지의 기본 제목이다.
 const (
-	convDefaultTitle    = "새 대화"
-	convAttachmentTitle = "첨부 메시지"
+	convDefaultTitle    = "New conversation"
+	convAttachmentTitle = "Attachment message"
+	// convLegacyDefaultTitleKo is the default title older (Korean-default) builds
+	// stored. Conversations still carrying it keep getting the automatic title.
+	convLegacyDefaultTitleKo = "새 대화"
 )
 
 // 재검증(finding_retest) 종결 사유. runConversationTurn 이 재검증 대화를 봉인할 때 쓰고,
@@ -63,16 +66,16 @@ const (
 // 같은 컬럼·패널이라 그 파일에서 함께 한국어로 둔다. 종결 상태 값("failed"/"stopped"/
 // "completed")은 StatusLabel 로 한국어 라벨에 매핑되는 센티넬이라 ASCII 로 유지한다(F9).
 const (
-	convRetestFailedToStart    = "재검증을 시작하지 못했습니다"
-	convRetestStatusReadFailed = "재검증 상태를 읽지 못했습니다. 다시 시작해 주세요"
-	convRetestStoppedOrClosed  = "재검증이 중지되었거나 서비스가 종료되었습니다"
+	convRetestFailedToStart    = "Failed to start the retest"
+	convRetestStatusReadFailed = "Failed to read the retest status. Please start it again"
+	convRetestStoppedOrClosed  = "The retest was stopped or the service shut down"
 )
 
 // isDefaultConversationTitle 은 대화가 아직 자동 생성된 기본 제목(빈 값 또는
 // convDefaultTitle)을 달고 있는지 알려준다. 이 경우 첫 사용자 메시지가 제목을 자동으로
 // 덮어쓴다. 생성 기본값과 이 판정이 같은 상수를 쓰므로 둘이 어긋날 수 없다.
 func isDefaultConversationTitle(title string) bool {
-	return title == "" || title == convDefaultTitle
+	return title == "" || title == convDefaultTitle || title == convLegacyDefaultTitleKo
 }
 
 func decodeConversationRequest(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -139,7 +142,7 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if utf8.RuneCountInString(req.AgentKey) > maxConversationAgentKeyRunes {
-		writeErr(w, 400, fmt.Sprintf(convErrAgentKeyTooLong, maxConversationAgentKeyRunes))
+		writeErr(w, 400, fmt.Sprintf(trMsg(convErrAgentKeyTooLong), maxConversationAgentKeyRunes))
 		return
 	}
 	a, err := pg.GetAgentByKey(req.AgentKey)
@@ -162,7 +165,7 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		title = convDefaultTitle
 	}
 	if utf8.RuneCountInString(title) > maxConversationTitleRunes {
-		writeErr(w, 400, fmt.Sprintf(convErrTitleTooLong, maxConversationTitleRunes))
+		writeErr(w, 400, fmt.Sprintf(trMsg(convErrTitleTooLong), maxConversationTitleRunes))
 		return
 	}
 	c, err := pg.CreateConversation(req.AgentKey, title, req.LLMProfileID)
@@ -243,7 +246,7 @@ func (s *Server) pgRenameConversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if utf8.RuneCountInString(title) > maxConversationTitleRunes {
-			writeErr(w, 400, fmt.Sprintf(convErrTitleTooLong, maxConversationTitleRunes))
+			writeErr(w, 400, fmt.Sprintf(trMsg(convErrTitleTooLong), maxConversationTitleRunes))
 			return
 		}
 		req.Title = &title
@@ -320,7 +323,7 @@ func (s *Server) pgDeleteConversationsBatch(w http.ResponseWriter, r *http.Reque
 		ids = append(ids, id)
 	}
 	if len(ids) == 0 || len(ids) > maxConversationDeleteBatch {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf(convErrIDsCount, maxConversationDeleteBatch))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg(convErrIDsCount), maxConversationDeleteBatch))
 		return
 	}
 	for _, id := range ids {
@@ -551,7 +554,7 @@ func transcriptErrorSummary(label, errMsg string) string {
 	if label != "" {
 		label += " "
 	}
-	return "(" + label + "오류: " + errMsg + ")"
+	return "(" + label + "error: " + errMsg + ")"
 }
 
 func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelCauseFunc, c *db.Conversation, msg, busyKey string) {
