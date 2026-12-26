@@ -493,9 +493,9 @@ func (i *Interceptor) Judge(ctx context.Context, tool string, arguments json.Raw
 	configJSON, _ := json.Marshal(cfg)
 	out.ConfigDigest = digestInput(configJSON)
 	if out.Message == "" {
-		out.Message = "[模型] " + judgeActionLabel(out.Action)
-	} else if !strings.HasPrefix(out.Message, "[模型]") {
-		out.Message = "[模型] " + out.Message
+		out.Message = modelReasonMarker + " " + judgeActionLabel(out.Action)
+	} else if !HasModelReasonMarker(out.Message) {
+		out.Message = modelReasonMarker + " " + out.Message
 	}
 	if out.Action == "ask" {
 		out.TimeoutEnabled = true
@@ -503,6 +503,20 @@ func (i *Interceptor) Judge(ctx context.Context, tool string, arguments json.Raw
 		out.TimeoutAction = cfg.AskTimeoutAction
 	}
 	return out, true
+}
+
+// modelReasonMarker prefixes every reason produced by the model judge; readers
+// classify decision_source by it. legacyModelReasonMarker is the marker written
+// by older versions and must keep being recognized for stored rows.
+const (
+	modelReasonMarker       = "[model]"
+	legacyModelReasonMarker = "[模型]"
+)
+
+// HasModelReasonMarker reports whether reason carries the model-judge marker,
+// in either the current or the legacy form.
+func HasModelReasonMarker(reason string) bool {
+	return strings.HasPrefix(reason, modelReasonMarker) || strings.HasPrefix(reason, legacyModelReasonMarker)
 }
 
 func judgeActionLabel(action string) string {
@@ -533,7 +547,7 @@ func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
 	if err != nil {
 		return Decision{
 			Action:  "ask",
-			Message: "拦截规则读取失败，按失败安全策略转人工确认：" + err.Error(),
+			Message: "failed to read intercept rules, escalating to human confirmation per the fail-safe policy: " + err.Error(),
 		}, true
 	}
 	if len(rules) == 0 {
