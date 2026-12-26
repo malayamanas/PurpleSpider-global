@@ -18,5 +18,5 @@ func judgeActionLang() string {
 	if _, ok := judgeActionLabels[lang]; ok {
 		return lang
 	}
-	return "ko"
+	return "en"
 }

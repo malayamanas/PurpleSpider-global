@@ -1,37 +1,41 @@
 package db
 
 import (
+	"strings"
 	"testing"
 	"unicode"
 )
 
-// assertRetestReasonKorean 은 재검증 사유 상수가 한글을 포함하고 중국어 한자가 없음을
-// 단언한다(F9). FinishFindingRetest·RecoverFindingRetests 의 SQL 리터럴 자리에 상수로
-// 이어 붙이므로, 상수를 핀 고정하면 패널에 노출되는 사용자 문구도 함께 보호된다.
-func assertRetestReasonKorean(t *testing.T, name, s string) {
+// assertEnglishSource asserts that a user-facing constant is non-empty English
+// source text: no Hangul and no Han. Reverting it to Korean or Chinese fails.
+func assertEnglishSource(t *testing.T, name, s string) {
 	t.Helper()
-	if s == "" {
-		t.Fatalf("%s: 빈 문자열", name)
+	if strings.TrimSpace(s) == "" {
+		t.Fatalf("%s: empty string", name)
 	}
-	hasHangul := false
 	for _, r := range s {
 		if unicode.Is(unicode.Han, r) {
-			t.Fatalf("%s: 중국어 한자가 남아 있습니다: %q", name, s)
+			t.Fatalf("%s: Han left in English source text: %q", name, s)
 		}
 		if unicode.Is(unicode.Hangul, r) {
-			hasHangul = true
+			t.Fatalf("%s: Hangul left in English source text: %q", name, s)
 		}
-	}
-	if !hasHangul {
-		t.Fatalf("%s: 한글이 없습니다: %q", name, s)
 	}
 }
 
-// TestFindingRetestReasonsLocalized 는 finding_retests.error 컬럼에 저장돼 재검증 패널
-// (finding-retest-panel) 의 item.error 로 노출되는 종결 사유 두 상수가 한국어임을 단언한다.
-// server/conversations.go 의 형제 사유(convRetest*)와 같은 컬럼·패널이라, 둘 중 하나만
-// 한국어면 같은 패널에서 언어가 섞인다.
-func TestFindingRetestReasonsLocalized(t *testing.T) {
-	assertRetestReasonKorean(t, "retestNoConclusionReason", retestNoConclusionReason)
-	assertRetestReasonKorean(t, "retestServiceRestartReason", retestServiceRestartReason)
+// TestFindingRetestReasonsEnglish asserts the two terminal reasons stored in the
+// finding_retests.error column and shown as item.error in the retest panel
+// (finding-retest-panel) are English. They are spliced into SQL literals in
+// FinishFindingRetest / RecoverFindingRetests, so they must also stay free of
+// single quotes.
+func TestFindingRetestReasonsEnglish(t *testing.T) {
+	for name, s := range map[string]string{
+		"retestNoConclusionReason":   retestNoConclusionReason,
+		"retestServiceRestartReason": retestServiceRestartReason,
+	} {
+		assertEnglishSource(t, name, s)
+		if strings.Contains(s, "'") {
+			t.Fatalf("%s: contains a single quote, which breaks the SQL literal: %q", name, s)
+		}
+	}
 }
