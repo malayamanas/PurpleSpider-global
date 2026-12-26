@@ -14,72 +14,72 @@ ask(){  local p="$1" d="${2:-}" a; read -rp "$p${d:+ [$d]}: " a; echo "${a:-$d}"
 
 # ── 선택: 저장소를 최신 코드로 동기화합니다(compose·스크립트·로컬 컴파일 소스가 모두 이걸로 갱신됩니다) ───────
 sync_repo(){
-  [ -d .git ] && command -v git >/dev/null 2>&1 || { warn "git 작업 사본이 아니라 git pull 을 건너뜁니다"; return; }
-  [ "$(ask '최신 코드를 받을까요 (git pull --ff-only)? (y/n)' y)" = y ] || return
+  [ -d .git ] && command -v git >/dev/null 2>&1 || { warn "Not a git working copy; skipping git pull"; return; }
+  [ "$(ask 'Pull the latest code (git pull --ff-only)? (y/n)' y)" = y ] || return
   if ! git pull --ff-only; then
-    warn "git pull 을 빨리 감기로 진행하지 못했습니다(로컬 변경이 있거나 브랜치가 갈라졌습니다). 직접 처리한 뒤 다시 시도하세요. 이번에는 현재 코드를 그대로 사용합니다"
+    warn "git pull could not fast-forward (local changes, or the branches have diverged). Resolve it yourself and try again; continuing with the current code this time"
   fi
 }
 
 # ── ① Docker 업데이트 ───────────────────────────────
 update_docker(){
   command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 \
-    || die "docker / docker compose 를 찾을 수 없습니다. 먼저 ./install.sh 로 설치·배포하세요"
-  [ -f .env ] || die ".env 를 찾을 수 없습니다. 먼저 ./install.sh 로 최초 배포를 완료하세요"
+    || die "docker / docker compose not found. Install and deploy with ./install.sh first"
+  [ -f .env ] || die ".env not found. Complete the first deployment with ./install.sh first"
 
   # 선택: 지정한 버전 tag 로 업그레이드합니다(비워 두면 .env 의 PurpleSpider_TAG 를 따르고, 기본값은 latest 입니다)
-  local tag; tag="$(ask '대상 이미지 tag(엔터를 누르면 .env / latest 사용)' '')"
+  local tag; tag="$(ask 'Target image tag (press Enter to use .env / latest)' '')"
   if [ -n "$tag" ]; then
     if grep -q '^PurpleSpider_TAG=' .env; then
       sed -i.bak "s|^PurpleSpider_TAG=.*|PurpleSpider_TAG=${tag}|" .env && rm -f .env.bak
     else
       printf '\nPurpleSpider_TAG=%s\n' "$tag" >> .env
     fi
-    ok "PurpleSpider_TAG 를 ${tag} 로 설정했습니다"
+    ok "Set PurpleSpider_TAG to ${tag}"
   fi
 
   # PurpleSpider 만 건드립니다. postgres 는 16-alpine 로 고정이라 따라 올릴 필요가 없습니다(받아 봐야 대역폭 낭비이고,
   # 메이저 버전이 바뀌면 호환성 위험도 있습니다). PurpleSpider 는 depends_on postgres 를 선언하므로 서비스명을 붙여
   # up 하면 pg 가 안 떠 있을 때 자동으로 띄우고, 이미 떠 있으면 그대로 두고 재구성하지 않습니다.
-  info "새 이미지를 받습니다(PurpleSpider 만)…"
+  info "Pulling the new image (PurpleSpider only)..."
   if ! docker compose pull PurpleSpider; then
-    warn "이미지 ghcr.io/malayamanas/purplespider-global 를 받지 못했습니다(지정한 tag 가 발행된 릴리스 태그인지, 네트워크가 되는지 확인하세요)"
-    die "이미지 업데이트에 실패했습니다. \"2) 로컬 업데이트(go 로 다시 컴파일)\" 로도 업데이트할 수 있습니다"
+    warn "Could not pull the image ghcr.io/malayamanas/purplespider-global (check that the tag is a published release tag and that the network works)"
+    die "Image update failed. You can also update with \"2) Local update (recompile with go)\""
   fi
-  info "재구성 후 시작합니다(PurpleSpider 는 재시작 시 schema 를 자동으로 마이그레이션합니다)…"
+  info "Recreating and starting (PurpleSpider migrates the schema automatically on restart)..."
   docker compose up -d PurpleSpider
-  ok "업데이트 완료 → http://localhost:8787"
-  info "로그 보기: docker compose logs -f PurpleSpider"
-  info "오래된 이미지 정리(선택): docker image prune -f"
+  ok "Update complete → http://localhost:8787"
+  info "View logs: docker compose logs -f PurpleSpider"
+  info "Clean up old images (optional): docker image prune -f"
 }
 
 # ── ② 로컬 컴파일 업데이트 ──────────────────────────────
 update_local(){
-  command -v go >/dev/null 2>&1 || die "Go 를 찾을 수 없습니다(>=1.26): https://go.dev/dl/"
-  [ -f config.json ] || warn "config.json 을 찾을 수 없습니다. 최초 배포라면 ./install.sh 를 사용하세요"
+  command -v go >/dev/null 2>&1 || die "Go not found (>=1.26): https://go.dev/dl/"
+  [ -f config.json ] || warn "config.json not found. For a first deployment, use ./install.sh"
   ok "Go: $(go version)"
 
   if command -v npm >/dev/null 2>&1; then
-    info "프런트엔드 정적 산출물을 다시 빌드합니다…"
+    info "Rebuilding the static frontend..."
     ( cd web && npm ci && npm run build:static )
     rm -rf server/webui/dist && cp -r web/out server/webui/dist
-    info "프런트엔드를 내장한 단일 바이너리를 다시 컴파일합니다…"
+    info "Recompiling the single binary with the frontend embedded..."
     CGO_ENABLED=0 go build -tags embedui -trimpath -o PurpleSpider ./cmd/PurpleSpider
   else
-    warn "npm 을 찾을 수 없습니다. 프런트엔드를 내장하지 않은 백엔드만 컴파일합니다(프런트엔드는 npm run dev 로 따로 실행해야 합니다)"
+    warn "npm not found. Compiling the backend only, without the embedded frontend (run the frontend separately with npm run dev)"
     CGO_ENABLED=0 go build -o PurpleSpider ./cmd/PurpleSpider
   fi
-  ok "컴파일 완료 → ./PurpleSpider"
-  warn "변경을 적용하려면 실행 중인 PurpleSpider 프로세스를 재시작하세요(재시작 시 schema 를 자동으로 마이그레이션합니다)"
+  ok "Compiled → ./PurpleSpider"
+  warn "Restart the running PurpleSpider process to apply the change (it migrates the schema automatically on restart)"
 }
 
 echo "=============================="
-echo "  PurpleSpider 업데이트"
-echo "  1) Docker 업데이트(새 이미지를 받아 재구성)"
-echo "  2) 로컬 업데이트(go 로 다시 컴파일)"
+echo "  PurpleSpider update"
+echo "  1) Docker update (pull the new image and recreate)"
+echo "  2) Local update (recompile with go)"
 echo "=============================="
-case "$(ask '선택' 1)" in
+case "$(ask 'Choice' 1)" in
   1) sync_repo; update_docker ;;
   2) sync_repo; update_local ;;
-  *) die "잘못된 선택입니다" ;;
+  *) die "Invalid choice" ;;
 esac

@@ -1,43 +1,43 @@
 #!/usr/bin/env bash
 # =============================================================================
-# PurpleSpider 관리자 비밀번호 재설정 스크립트
+# PurpleSpider admin password reset script
 #
-# 로그인 사용자 이름은 PurpleSpider 로 고정입니다. 비밀번호는 bcrypt 해시로 데이터베이스 settings 테이블의
-# auth.password_hash 키에 저장됩니다. 이 스크립트는 데이터베이스에 접속한 뒤 pgcrypto 로 DB 안에서 bcrypt 해시를 생성해
-# 그 키에 다시 씁니다. 백엔드 로그인 검증(golang.org/x/crypto/bcrypt)과 완전히 호환됩니다.
+# The login username is always PurpleSpider. The password is stored as a bcrypt hash under the
+# auth.password_hash key of the database settings table. This script connects to the database, generates a
+# bcrypt hash inside the DB with pgcrypto and writes it back to that key. Fully compatible with the backend login check (golang.org/x/crypto/bcrypt).
 #
-# 배포 방식 두 가지:
-#   local (기본값) -- 호스트에서 psql 로 데이터베이스에 직접 접속합니다. 접속 정보는 다음 우선순위로 가져옵니다:
-#                    명령행 인자 > --dsn/$PurpleSpider_PG_DSN > config.json 의 database.*
-#   docker        -- `docker compose exec`(또는 `docker exec`)로 postgres
-#                    컨테이너 안에서 psql 을 실행합니다(compose 는 기본적으로 5432 를 호스트에 노출하지 않아 컨테이너 안에서 실행합니다).
+# Two deployment modes:
+#   local (default) -- connect to the database directly with psql on the host. Connection details are taken in this order:
+#                      command-line arguments > --dsn/$PurpleSpider_PG_DSN > database.* in config.json
+#   docker          -- run psql inside the postgres container with `docker compose exec` (or `docker exec`)
+#                      (compose does not publish 5432 to the host by default, so it runs inside the container).
 #
-# 사용 예:
-#   ./reset-password.sh                          # 로컬, config.json/환경을 자동으로 읽고 새 비밀번호를 대화형으로 입력
-#   ./reset-password.sh -p 'NewPass!'            # 로컬, 새 비밀번호를 직접 지정
+# Examples:
+#   ./reset-password.sh                          # local; read config.json/environment automatically and prompt for the new password
+#   ./reset-password.sh -p 'NewPass!'            # local; give the new password directly
 #   ./reset-password.sh --dsn postgres://u:p@h:5432/PurpleSpider
 #   ./reset-password.sh -H 127.0.0.1 -P 5433 -U autopentest -W pass -d PurpleSpider
-#   ./reset-password.sh -m docker                # docker 배포(.env 의 POSTGRES_* 를 읽음)
-#   ./reset-password.sh -m docker -c pg컨테이너명 --exec docker
+#   ./reset-password.sh -m docker                # docker deployment (reads POSTGRES_* from .env)
+#   ./reset-password.sh -m docker -c pg-container-name --exec docker
 #
-# 보안: 새 비밀번호는 환경 변수 + psql \getenv 로 전달되며(프로세스 argv 에 들어가지 않습니다), :'var' 로
-# 자동 이스케이프됩니다(SQL 인젝션 방지). 데이터베이스 비밀번호는 PGPASSWORD 로 전달되어 마찬가지로 argv 에 들어가지 않습니다.
+# Security: the new password is passed via an environment variable + psql \getenv (it never appears in the process argv) and
+# auto-escaped with :'var' (prevents SQL injection). The database password is passed via PGPASSWORD, so it also stays out of argv.
 # =============================================================================
 set -euo pipefail
 
 PASS_KEY="auth.password_hash"
 BCRYPT_COST=10
 
-MODE=""            # local | docker(비우면 자동 판정)
+MODE=""            # local | docker (empty = auto-detect)
 DSN=""
 HOST="" PORT="" USER="" DBPASS="" DBNAME="" SSLMODE=""
 CONFIG=""
-CONTAINER=""       # docker 모드의 postgres 서비스/컨테이너명(기본값 postgres)
-EXEC_KIND=""       # compose | docker(docker 모드에서 어떤 exec 를 쓸지. 비우면 자동)
+CONTAINER=""       # postgres service/container name in docker mode (default: postgres)
+EXEC_KIND=""       # compose | docker (which exec to use in docker mode; empty = auto)
 NEWPASS=""
 ASSUME_YES=0
 
-die() { echo "오류: $*" >&2; exit 1; }
+die() { echo "Error: $*" >&2; exit 1; }
 info() { echo "· $*" >&2; }
 
 usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
@@ -59,7 +59,7 @@ while [[ $# -gt 0 ]]; do
     -p|--new-password) NEWPASS="${2:-}"; shift 2 ;;
     -y|--yes)         ASSUME_YES=1; shift ;;
     -h|--help)        usage ;;
-    *) die "알 수 없는 인자입니다: $1(-h 로 사용법 확인)" ;;
+    *) die "Unknown argument: $1 (see -h for usage)" ;;
   esac
 done
 
@@ -120,16 +120,16 @@ if [[ -z "$MODE" ]]; then
     MODE="local"
   fi
 fi
-info "배포 모드: $MODE"
+info "Deployment mode: $MODE"
 
 # ---- 새 비밀번호 수집 -----------------------------------------------------------
 if [[ -z "$NEWPASS" ]]; then
-  read -r -s -p "새 비밀번호 입력(사용자 이름은 PurpleSpider 로 고정):" NEWPASS; echo >&2
-  [[ -n "$NEWPASS" ]] || die "비밀번호는 비워 둘 수 없습니다"
-  read -r -s -p "확인을 위해 다시 입력:" NEWPASS2; echo >&2
-  [[ "$NEWPASS" == "$NEWPASS2" ]] || die "두 번 입력한 값이 일치하지 않습니다"
+  read -r -s -p "Enter the new password (the username is always PurpleSpider): " NEWPASS; echo >&2
+  [[ -n "$NEWPASS" ]] || die "The password must not be empty"
+  read -r -s -p "Enter it again to confirm: " NEWPASS2; echo >&2
+  [[ "$NEWPASS" == "$NEWPASS2" ]] || die "The two entries do not match"
 fi
-[[ -n "$NEWPASS" ]] || die "비밀번호는 비워 둘 수 없습니다"
+[[ -n "$NEWPASS" ]] || die "The password must not be empty"
 
 # 환경 변수로 비밀번호를 psql 에 전달합니다(\getenv 로 읽으며 argv/ps 에 들어가지 않습니다)
 export PurpleSpider_RESET_NEWPASS="$NEWPASS"
@@ -155,20 +155,20 @@ if [[ "$MODE" == "local" ]]; then
   if [[ -z "$DSN" && -z "$HOST$USER$DBNAME" ]]; then
     cfg="${CONFIG:-config.json}"
     if [[ -f "$cfg" ]]; then
-      info "$cfg 에서 데이터베이스 설정을 읽습니다"
+      info "Reading the database settings from $cfg"
       apply_config_fields < <(read_config_json "$cfg")
     fi
   fi
 
-  command -v psql >/dev/null 2>&1 || die "이 컴퓨터에서 psql 을 찾을 수 없습니다(postgresql-client 를 설치하거나 -m docker 를 사용하세요)"
+  command -v psql >/dev/null 2>&1 || die "psql not found on this machine (install postgresql-client or use -m docker)"
 
   declare -a PSQL_ARGS=()
   if [[ -n "$DSN" ]]; then
     PSQL_ARGS=("$DSN")
     target="$DSN"
   else
-    [[ -n "$USER"   ]] || die "데이터베이스 사용자(-U)가 없거나 유효한 config.json/DSN 이 없습니다"
-    [[ -n "$DBNAME" ]] || die "데이터베이스 이름(-d)이 없거나 유효한 config.json/DSN 이 없습니다"
+    [[ -n "$USER"   ]] || die "No database user (-U), and no valid config.json/DSN"
+    [[ -n "$DBNAME" ]] || die "No database name (-d), and no valid config.json/DSN"
     HOST="${HOST:-127.0.0.1}"; PORT="${PORT:-5432}"; SSLMODE="${SSLMODE:-disable}"
     PSQL_ARGS=(-h "$HOST" -p "$PORT" -U "$USER" -d "$DBNAME")
     [[ -n "$SSLMODE" ]] && export PGSSLMODE="$SSLMODE"
@@ -176,19 +176,19 @@ if [[ "$MODE" == "local" ]]; then
     target="$USER@$HOST:$PORT/$DBNAME"
   fi
 
-  info "대상 데이터베이스: $target"
+  info "Target database: $target"
   if [[ "$ASSUME_YES" -ne 1 ]]; then
-    read -r -p "이 데이터베이스에서 PurpleSpider 비밀번호를 재설정할까요? [y/N]" ans
-    [[ "$ans" == "y" || "$ans" == "Y" ]] || die "취소했습니다"
+    read -r -p "Reset the PurpleSpider password in this database? [y/N] " ans
+    [[ "$ans" == "y" || "$ans" == "Y" ]] || die "Cancelled"
   fi
 
   if ! printf '%s\n' "$SQL" | psql "${PSQL_ARGS[@]}" -v ON_ERROR_STOP=1 -q >/dev/null; then
-    die "쓰기에 실패했습니다. pgcrypto 권한 부족·누락 오류가 나면 확장 생성 권한이 있는 역할을 쓰거나 먼저 CREATE EXTENSION pgcrypto 를 직접 실행하세요."
+    die "Write failed. If the error is about missing pgcrypto or insufficient privileges, use a role that can create extensions, or run CREATE EXTENSION pgcrypto yourself first."
   fi
 
 else
   # ---- docker ----
-  command -v docker >/dev/null 2>&1 || die "docker 를 찾을 수 없습니다"
+  command -v docker >/dev/null 2>&1 || die "docker not found"
   CONTAINER="${CONTAINER:-postgres}"
 
   # exec 방식 선택: docker compose exec(서비스명)를 우선하고, 아니면 docker exec(컨테이너명)
@@ -210,10 +210,10 @@ else
   [[ -n "$DBPASS" ]] && export PGPASSWORD="$DBPASS"
   [[ -z "${PGPASSWORD:-}" && -n "${POSTGRES_PASSWORD:-}" ]] && export PGPASSWORD="$POSTGRES_PASSWORD"
 
-  info "대상: 컨테이너 $CONTAINER 안 psql -U $DUSER -d $DNAME(exec=$EXEC_KIND)"
+  info "Target: psql -U $DUSER -d $DNAME inside container $CONTAINER (exec=$EXEC_KIND)"
   if [[ "$ASSUME_YES" -ne 1 ]]; then
-    read -r -p "이 컨테이너 데이터베이스에서 PurpleSpider 비밀번호를 재설정할까요? [y/N]" ans
-    [[ "$ans" == "y" || "$ans" == "Y" ]] || die "취소했습니다"
+    read -r -p "Reset the PurpleSpider password in this container database? [y/N] " ans
+    [[ "$ans" == "y" || "$ans" == "Y" ]] || die "Cancelled"
   fi
 
   # -e 는 이름만 주고 값은 주지 않습니다 → 현재 환경에서 상속하므로 비밀번호가 docker 명령 argv 에 나타나지 않습니다.
@@ -227,10 +227,10 @@ else
   fi
 
   if ! printf '%s\n' "$SQL" | "${EXEC_CMD[@]}" >/dev/null; then
-    die "쓰기에 실패했습니다. 컨테이너명(-c), 데이터베이스 계정(.env 의 POSTGRES_*), 역할의 pgcrypto 권한을 확인하세요."
+    die "Write failed. Check the container name (-c), the database account (POSTGRES_* in .env) and the role's pgcrypto privileges."
   fi
 fi
 
 unset PurpleSpider_RESET_NEWPASS
-echo "✓ PurpleSpider 관리자 비밀번호를 재설정했습니다. 사용자 이름 PurpleSpider + 새 비밀번호로 로그인하세요(서비스를 재시작할 필요가 없습니다)."
-echo "  기존에 발급된 로그인 세션(토큰)은 몇 초 안에 모두 무효화됩니다. 계정이 선점·유출된 뒤의 복구라면 커스텀 도구·MCP·LLM·알림 설정도 함께 점검하세요."
+echo "✓ The PurpleSpider admin password has been reset. Log in with the username PurpleSpider and the new password (no service restart needed)."
+echo "  All existing login sessions (tokens) are invalidated within seconds. If you are recovering from a hijacked or leaked account, also review the custom tool, MCP, LLM and notification settings."

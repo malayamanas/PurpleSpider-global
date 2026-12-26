@@ -21,7 +21,7 @@ set -u
 cd "$(dirname "$0")" || exit 1
 
 BIN=./PurpleSpider
-[ -x "$BIN" ] || { echo "[PurpleSpider] 실행 파일을 찾을 수 없습니다: $BIN" >&2; exit 1; }
+[ -x "$BIN" ] || { echo "[PurpleSpider] executable not found: $BIN" >&2; exit 1; }
 
 RESTART_CODE=75
 MAX_DELAY=60
@@ -58,22 +58,22 @@ while :; do
 	child=0
 
 	if [ "$stopping" -eq 1 ]; then
-		echo "[PurpleSpider] 중지되었습니다"
+		echo "[PurpleSpider] stopped"
 		exit 0
 	fi
 
 	case "$code" in
 		0)
-			echo "[PurpleSpider] 정상 종료"
+			echo "[PurpleSpider] exited normally"
 			exit 0
 			;;
 		"$RESTART_CODE")
 			# 업데이트/롤백이 준비되었습니다. 다시 실행하면 PurpleSpider 가 기동 시 버전 교체를 완료합니다(selfupdate.Bootstrap 참조).
-			echo "[PurpleSpider] 재시작 요청(새 버전 적용)…"
+			echo "[PurpleSpider] restart requested (applying new version)..."
 			delay=1
 			;;
 		*)
-			echo "[PurpleSpider] 비정상 종료 (code=$code), ${delay}s 후 재시작" >&2
+			echo "[PurpleSpider] exited abnormally (code=$code), restarting in ${delay}s" >&2
 			sleep "$delay"
 			delay=$((delay * 2))
 			[ "$delay" -gt "$MAX_DELAY" ] && delay=$MAX_DELAY

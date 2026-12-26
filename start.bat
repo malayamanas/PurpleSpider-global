@@ -21,7 +21,7 @@ cd /d "%~dp0"
 
 set "BIN=PurpleSpider.exe"
 if not exist "%BIN%" (
-	echo [PurpleSpider] 실행 파일을 찾을 수 없습니다: %BIN% 1>&2
+	echo [PurpleSpider] executable not found: %BIN% 1>&2
 	exit /b 1
 )
 
@@ -34,18 +34,18 @@ set /a delay=1
 set "code=!ERRORLEVEL!"
 
 if "!code!"=="0" (
-	echo [PurpleSpider] 정상 종료
+	echo [PurpleSpider] exited normally
 	exit /b 0
 )
 
 if "!code!"=="%RESTART_CODE%" (
 	rem 업데이트/롤백이 준비되었습니다. 다시 실행하면 PurpleSpider 가 기동 시 버전 교체를 완료합니다.
-	echo [PurpleSpider] 재시작 요청: 새 버전 적용…
+	echo [PurpleSpider] restart requested: applying new version...
 	set /a delay=1
 	goto loop
 )
 
-echo [PurpleSpider] 비정상 종료 ^(code=!code!^), !delay!s 후 재시작 1>&2
+echo [PurpleSpider] exited abnormally ^(code=!code!^), restarting in !delay!s 1>&2
 rem timeout 은 리디렉션된 콘솔에서 실패하므로 ping 으로 대체합니다(N초 지연에는 N+1 번 필요).
 set /a pings=!delay!+1
 ping -n !pings! 127.0.0.1 >nul 2>&1
