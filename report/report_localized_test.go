@@ -10,28 +10,29 @@ import (
 	"github.com/Autumn-27/PurpleSpider/db"
 )
 
-// containsHan 은 문자열에 CJK 한자(중국어)가 섞여 있으면 true 를 돌려준다.
-// 한글(unicode.Hangul)·영문·숫자·기호는 한자가 아니므로 걸리지 않는다.
-func containsHan(s string) (rune, bool) {
+// containsCJK reports the first Hangul or Han character in s, if any. The report
+// skeleton has no translation layer and is English for every language, so with
+// ASCII sample data the whole rendered output must be free of both.
+func containsCJK(s string) (rune, bool) {
 	for _, r := range s {
-		if unicode.Is(unicode.Han, r) {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hangul, r) {
 			return r, true
 		}
 	}
 	return 0, false
 }
 
-func sampleFindingNode(t *testing.T) *db.Node {
+func sampleFindingNode(t *testing.T, name, summary string) *db.Node {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{
 		"vulnclass": "SQL Injection",
-		"name":      "로그인 폼 SQL 주입",
+		"name":      name,
 		"severity":  "high",
-		"summary":   "로그인 파라미터에서 오류 기반 SQL 주입이 확인되었습니다.",
+		"summary":   summary,
 		"evidence":  map[string]string{"poc": "' OR '1'='1"},
 	})
 	if err != nil {
-		t.Fatalf("payload 직렬화 실패: %v", err)
+		t.Fatalf("failed to marshal payload: %v", err)
 	}
 	return &db.Node{ID: 1, Kind: "finding", Payload: payload}
 }
@@ -40,20 +41,20 @@ func sampleDBFinding() *db.DBFinding {
 	return &db.DBFinding{
 		ID:              123,
 		VulnClass:       "SQL Injection",
-		Name:            "로그인 폼 SQL 주입",
+		Name:            "Login form SQL injection",
 		Severity:        "high",
-		Summary:         "로그인 파라미터에서 오류 기반 SQL 주입이 확인되었습니다.",
+		Summary:         "Error-based SQL injection confirmed in the login parameter.",
 		Evidence:        "' OR '1'='1",
 		Status:          "confirmed",
-		Report:          "상세 분석 본문.",
+		Report:          "Detailed analysis body.",
 		CreatedAt:       time.Date(2026, 10, 4, 2, 30, 0, 0, time.UTC),
 		EvidenceVersion: 2,
-		TaskDescription: "데모 대상 침투 테스트",
+		TaskDescription: "Demo target penetration test",
 		TrafficBindings: []db.FindingTrafficBinding{
 			{
 				ID:   9,
 				Role: "request",
-				Note: "주입 페이로드 전송 지점",
+				Note: "Injection payload sent here",
 				Snapshot: db.TrafficEvidenceSnapshot{
 					Method: "POST",
 					URL:    "https://sandbox.local/login",
@@ -64,105 +65,174 @@ func sampleDBFinding() *db.DBFinding {
 	}
 }
 
-// TestReportMarkdownLocalized 는 탐색 그래프 보고서(report.Markdown)의 골격이 한국어이고
-// 중국어 한자가 전혀 없음을 검증한다.
-func TestReportMarkdownLocalized(t *testing.T) {
+// TestReportMarkdownEnglish checks that the exploration-graph report
+// (report.Markdown) skeleton is English with no Hangul or Han characters.
+func TestReportMarkdownEnglish(t *testing.T) {
 	out := Markdown(Input{
-		Title:       "데모 작업",
-		Goal:        "샌드박스 전수 점검",
+		Title:       "Demo task",
+		Goal:        "Full sandbox sweep",
 		GeneratedAt: time.Date(2026, 10, 4, 2, 30, 0, 0, time.UTC),
 		AssetCounts: map[string]int{"host": 2, "url": 5},
-		Findings:    []*db.Node{sampleFindingNode(t)},
+		Findings:    []*db.Node{sampleFindingNode(t, "Login form SQL injection", "Error-based SQL injection.")},
 	})
-	if r, ok := containsHan(out); ok {
-		t.Fatalf("보고서 골격에 중국어 한자 %q 가 남아 있다:\n%s", string(r), out)
+	if r, ok := containsCJK(out); ok {
+		t.Fatalf("report skeleton still contains CJK character %q:\n%s", string(r), out)
 	}
 	for _, want := range []string{
-		"# 침투 테스트 보고서: 데모 작업",
-		"- **작업 목표**: 샌드박스 전수 점검",
-		"- **생성 시각**:",
-		"## 요약",
-		"- 확인된 취약점: **1**건",
-		"## 취약점",
-		"**PoC / 증거:**",
+		"# Penetration Test Report: Demo task",
+		"- **Task goal**: Full sandbox sweep",
+		"- **Generated at**: 2026-10-04 02:30:00",
+		"## Summary",
+		"- Confirmed findings: **1**",
+		"- Assets: host 2, url 5",
+		"## Findings",
+		"### 1. [HIGH] Login form SQL injection",
+		"**PoC / Evidence:**",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("보고서 골격에 %q 가 없다", want)
+			t.Errorf("report skeleton is missing %q:\n%s", want, out)
 		}
 	}
 }
 
-// TestReportMarkdownEmptyLocalized 는 취약점이 없을 때의 안내 문구가 한국어임을 검증한다.
-func TestReportMarkdownEmptyLocalized(t *testing.T) {
-	out := Markdown(Input{Title: "빈 작업", GeneratedAt: time.Now()})
-	if r, ok := containsHan(out); ok {
-		t.Fatalf("빈 보고서에 중국어 한자 %q 가 남아 있다:\n%s", string(r), out)
+// TestReportMarkdownEmptyEnglish checks the placeholders used when the task has
+// no title/goal and no findings.
+func TestReportMarkdownEmptyEnglish(t *testing.T) {
+	out := Markdown(Input{GeneratedAt: time.Now()})
+	if r, ok := containsCJK(out); ok {
+		t.Fatalf("empty report still contains CJK character %q:\n%s", string(r), out)
 	}
-	if !strings.Contains(out, "_이번에 확인된 취약점이 없습니다._") {
-		t.Errorf("빈 보고서 안내 문구가 한국어가 아니다:\n%s", out)
+	for _, want := range []string{
+		"# Penetration Test Report: Untitled task",
+		"- **Task goal**: (not specified)",
+		"_No findings were confirmed in this run._",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("empty report is missing %q:\n%s", want, out)
+		}
 	}
 }
 
-// TestFindingsMarkdownLocalized 는 취약점 요약/상세 Markdown 익스포트 골격과 심각도 라벨이
-// 한국어이고 중국어 한자가 없음을 검증한다.
-func TestFindingsMarkdownLocalized(t *testing.T) {
+// TestReportMarkdownUnclassifiedFallback checks the title fallback for a finding
+// with neither name nor vulnclass.
+func TestReportMarkdownUnclassifiedFallback(t *testing.T) {
+	node := &db.Node{ID: 2, Kind: "finding", Payload: []byte(`{"severity":"low"}`)}
+	out := Markdown(Input{Title: "t", GeneratedAt: time.Now(), Findings: []*db.Node{node}})
+	if !strings.Contains(out, "### 1. [LOW] Unclassified") {
+		t.Errorf("missing Unclassified fallback title:\n%s", out)
+	}
+	f := &db.DBFinding{ID: 7, Severity: "low"}
+	if got := FindingFilename(f); got != "low_Unclassified__7.md" {
+		t.Errorf("FindingFilename fallback = %q, want %q", got, "low_Unclassified__7.md")
+	}
+}
+
+// TestReportPreservesKoreanUserData checks that Korean user/target data is passed
+// through untouched (the skeleton is English, the data is not translated), and
+// that FindingFilename keeps Hangul letters.
+func TestReportPreservesKoreanUserData(t *testing.T) {
+	out := Markdown(Input{
+		Title:       "데모 작업",
+		GeneratedAt: time.Now(),
+		Findings:    []*db.Node{sampleFindingNode(t, "로그인 폼 SQL 주입", "오류 기반 SQL 주입")},
+	})
+	for _, want := range []string{
+		"# Penetration Test Report: 데모 작업",
+		"### 1. [HIGH] 로그인 폼 SQL 주입",
+		"오류 기반 SQL 주입",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report is missing %q:\n%s", want, out)
+		}
+	}
+	f := &db.DBFinding{ID: 5, Severity: "high", Name: "로그인 폼 SQL 주입"}
+	if got, want := FindingFilename(f), "high_로그인_폼_SQL_주입__5.md"; got != want {
+		t.Errorf("FindingFilename = %q, want %q", got, want)
+	}
+}
+
+// TestFindingsMarkdownEnglish checks the multi-finding summary and single-finding
+// Markdown exports: English skeleton and severity labels, no Hangul or Han.
+func TestFindingsMarkdownEnglish(t *testing.T) {
 	f := sampleDBFinding()
 	out := FindingsMarkdown([]*db.DBFinding{f}, time.Date(2026, 10, 4, 2, 30, 0, 0, time.UTC))
-	if r, ok := containsHan(out); ok {
-		t.Fatalf("취약점 요약 보고서에 중국어 한자 %q 가 남아 있다:\n%s", string(r), out)
+	if r, ok := containsCJK(out); ok {
+		t.Fatalf("findings summary report still contains CJK character %q:\n%s", string(r), out)
 	}
 	for _, want := range []string{
-		"# 취약점 요약 보고서",
-		"- **생성 시각**:",
-		"- **취약점 총계**: 1건",
-		"## 요약",
-		"| 심각도 | 개수 |",
-		"| 심각 |", "| 높음 |", "| 중간 |", "| 낮음 |", // 심각도 라벨(UI status.severity 와 동일)
-		"## 취약점 상세",
-		"- **유형**: SQL Injection",
-		"- **상태**: confirmed",
-		"- **소속 작업**: 데모 대상 침투 테스트",
-		"- **발견 시각**:",
-		"**증거:**",
-		"**상세 보고서:**",
-		"## 관련 트래픽 증거",
-		"증거 버전: 2, 바인딩 개수: 1.",
+		"# Vulnerability Summary Report",
+		"- **Generated at**: 2026-10-04 02:30:00",
+		"- **Total findings**: 1",
+		"## Summary",
+		"| Severity | Count |",
+		"| Critical | 0 |", "| High | 1 |", "| Medium | 0 |", "| Low | 0 |",
+		"## Finding Details",
+		"### 1. [HIGH] Login form SQL injection",
+		"- **Type**: SQL Injection",
+		"- **Status**: confirmed",
+		"- **Task**: Demo target penetration test",
+		"- **Found at**: 2026-10-04 02:30:00",
+		"**Evidence:**",
+		"**Detailed report:**",
+		"## Related Traffic Evidence",
+		"Evidence version: 2, bindings: 1.",
+		"The evidence has changed; the detailed report needs to be updated.",
+		"1. **Evidence #9 - request**: `POST https://sandbox.local/login`, status code 200",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("요약 보고서에 %q 가 없다", want)
+			t.Errorf("findings summary report is missing %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "request.http") {
+		t.Errorf("summary report must not link per-finding attachments:\n%s", out)
 	}
 
 	single := SingleFindingMarkdown(f, time.Date(2026, 10, 4, 2, 30, 0, 0, time.UTC))
-	if r, ok := containsHan(single); ok {
-		t.Fatalf("단건 보고서에 중국어 한자 %q 가 남아 있다:\n%s", string(r), single)
+	if r, ok := containsCJK(single); ok {
+		t.Fatalf("single-finding report still contains CJK character %q:\n%s", string(r), single)
 	}
 	for _, want := range []string{
-		"- **심각도**: high",
-		"## 개요",
-		"## 증거",
-		"## 상세 보고서",
-		"[요청 메시지](evidence/123/9/request.http)",
-		"[응답 메시지](evidence/123/9/response.http)",
+		"# [HIGH] Login form SQL injection",
+		"- **Severity**: high",
+		"- **Generated at**: 2026-10-04 02:30:00",
+		"## Overview",
+		"## Evidence",
+		"## Detailed Report",
+		"## Related Traffic Evidence",
+		"[Request](evidence/123/9/request.http)",
+		"[Response](evidence/123/9/response.http)",
 	} {
 		if !strings.Contains(single, want) {
-			t.Errorf("단건 보고서에 %q 가 없다", want)
+			t.Errorf("single-finding report is missing %q:\n%s", want, single)
 		}
 	}
 }
 
-// TestFindingsCSVLocalized 는 CSV 익스포트 헤더가 한국어이고 중국어 한자가 없음을 검증한다.
-// (BOM 뒤 헤더 행만 한국어면 된다. 데이터 값은 원본 그대로 둔다.)
-func TestFindingsCSVLocalized(t *testing.T) {
-	raw := FindingsCSV([]*db.DBFinding{sampleDBFinding()})
-	out := strings.TrimPrefix(string(raw), "\xEF\xBB\xBF")
-	header := strings.SplitN(out, "\n", 2)[0]
-	if r, ok := containsHan(header); ok {
-		t.Fatalf("CSV 헤더에 중국어 한자 %q 가 남아 있다: %s", string(r), header)
+// TestFindingsMarkdownEmptyEnglish checks the no-match placeholder.
+func TestFindingsMarkdownEmptyEnglish(t *testing.T) {
+	out := FindingsMarkdown(nil, time.Now())
+	if r, ok := containsCJK(out); ok {
+		t.Fatalf("empty findings report still contains CJK character %q:\n%s", string(r), out)
 	}
-	for _, col := range []string{"ID", "이름", "유형", "심각도", "상태", "소속 작업", "발견 시각", "개요", "트래픽 증거 개수", "트래픽 증거 ID"} {
-		if !strings.Contains(header, col) {
-			t.Errorf("CSV 헤더에 %q 열이 없다: %s", col, header)
-		}
+	if !strings.Contains(out, "_No matching findings._") {
+		t.Errorf("empty findings report is missing the placeholder:\n%s", out)
+	}
+}
+
+// TestFindingsCSVEnglish checks the CSV export header (after the BOM) is English.
+// Data values are written as-is.
+func TestFindingsCSVEnglish(t *testing.T) {
+	raw := FindingsCSV([]*db.DBFinding{sampleDBFinding()})
+	if !strings.HasPrefix(string(raw), "\xEF\xBB\xBF") {
+		t.Fatalf("CSV export lost its UTF-8 BOM")
+	}
+	out := strings.TrimPrefix(string(raw), "\xEF\xBB\xBF")
+	header := strings.TrimRight(strings.SplitN(out, "\n", 2)[0], "\r")
+	if r, ok := containsCJK(header); ok {
+		t.Fatalf("CSV header still contains CJK character %q: %s", string(r), header)
+	}
+	want := "ID,Name,Type,Severity,Status,Task,Found at,Overview,Traffic evidence count,Traffic evidence IDs"
+	if header != want {
+		t.Errorf("CSV header = %q, want %q", header, want)
 	}
 }
