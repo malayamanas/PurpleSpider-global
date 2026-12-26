@@ -24,13 +24,13 @@ import (
 // 프런트엔드(system/settings 의 update-card)가 progress.message·reason·writeErr
 // 본문을 그대로 렌더하므로 한국어로 둔다. 로그·중국어 주석은 Z2(로그 최하위)라 범위 밖.
 const (
-	updateMsgPreparing          = "준비 중…"
-	updateMsgFailed             = "업데이트 실패"
-	updateMsgStaged             = "새 버전이 준비되었습니다. 재시작 중…"
-	updateErrNotReleaseFmt      = "현재 버전 %q 은(는) 정식 릴리스 버전이 아니므로 원클릭 업데이트를 사용할 수 없습니다"
-	updateErrAlreadyLatestFmt   = "이미 최신 버전입니다 (%s)"
-	updateErrInProgress         = "이미 업데이트가 진행 중입니다"
-	updateErrRollbackInProgress = "업데이트가 진행 중이어서 롤백할 수 없습니다"
+	updateMsgPreparing          = "Preparing..."
+	updateMsgFailed             = "Update failed"
+	updateMsgStaged             = "New version is ready. Restarting..."
+	updateErrNotReleaseFmt      = "Current version %q is not an official release, so one-click update is unavailable"
+	updateErrAlreadyLatestFmt   = "Already on the latest version (%s)"
+	updateErrInProgress         = "An update is already in progress"
+	updateErrRollbackInProgress = "An update is in progress, so rollback is not possible"
 )
 
 // restartCh 在升级就绪或回滚完成后关闭，main 收到后以 ExitRestart 退出。
@@ -156,7 +156,7 @@ func (h *updateHub) begin(version string) bool {
 		return false
 	}
 	h.running = true
-	h.cur = updateProgress{Phase: selfupdate.PhaseDownload, Percent: 0, Message: updateMsgPreparing, Version: version}
+	h.cur = updateProgress{Phase: selfupdate.PhaseDownload, Percent: 0, Message: trMsg(updateMsgPreparing), Version: version}
 	h.fanout(h.cur)
 	return true
 }
@@ -167,9 +167,9 @@ func (h *updateHub) finish(err error) {
 	defer h.mu.Unlock()
 	h.running = false
 	if err != nil {
-		h.cur = updateProgress{Phase: selfupdate.PhaseFailed, Percent: -1, Message: updateMsgFailed, Error: err.Error(), Version: h.cur.Version}
+		h.cur = updateProgress{Phase: selfupdate.PhaseFailed, Percent: -1, Message: trMsg(updateMsgFailed), Error: err.Error(), Version: h.cur.Version}
 	} else {
-		h.cur = updateProgress{Phase: selfupdate.PhaseStaged, Percent: 100, Message: updateMsgStaged, Version: h.cur.Version}
+		h.cur = updateProgress{Phase: selfupdate.PhaseStaged, Percent: 100, Message: trMsg(updateMsgStaged), Version: h.cur.Version}
 	}
 	h.fanout(h.cur)
 }
@@ -271,7 +271,7 @@ func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 	if !comparable {
 		// 开发构建（dev / git describe 带后缀）没有可比较的版本号。放行只会
 		// 用正式版覆盖掉本地正在调试的二进制，所以直接不给更新。
-		out["reason"] = fmt.Sprintf(updateErrNotReleaseFmt, current)
+		out["reason"] = fmt.Sprintf(trMsg(updateErrNotReleaseFmt), current)
 	}
 	writeJSON(w, 200, out)
 }
@@ -292,11 +292,11 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	cmp, comparable := selfupdate.CompareVersions(current, rel.TagName)
 	if !comparable {
-		writeErr(w, 400, fmt.Sprintf(updateErrNotReleaseFmt, current))
+		writeErr(w, 400, fmt.Sprintf(trMsg(updateErrNotReleaseFmt), current))
 		return
 	}
 	if cmp >= 0 {
-		writeErr(w, 400, fmt.Sprintf(updateErrAlreadyLatestFmt, current))
+		writeErr(w, 400, fmt.Sprintf(trMsg(updateErrAlreadyLatestFmt), current))
 		return
 	}
 	if !updHub.begin(rel.TagName) {

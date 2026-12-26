@@ -34,7 +34,7 @@ const (
 	errWsTargetIsDir      = "The target path is a directory"
 	errWsCannotDeleteRoot = "The workspace root directory cannot be deleted"
 	errWsUploadDirMissing = "The target directory does not exist"
-	errWsUploadParse      = "업로드 처리에 실패했거나 크기 제한을 초과했습니다: " // 뒤에 err.Error() 를 이어 붙인다
+	errWsUploadParse      = "Upload processing failed or the size limit was exceeded: " // 뒤에 err.Error() 를 이어 붙인다
 	errWsNoUploadFile     = "There is no file to upload (form field file)"
 )
 
@@ -253,7 +253,7 @@ func (s *Server) wsUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxWorkspaceUpload)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeErr(w, 400, errWsUploadParse+err.Error())
+		writeErr(w, 400, trMsg(errWsUploadParse)+err.Error())
 		return
 	}
 	files := r.MultipartForm.File["file"]

@@ -118,7 +118,7 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
-			writeErr(w, 409, errFindingRetestToolRequired+key)
+			writeErr(w, 409, trMsg(errFindingRetestToolRequired)+key)
 			return
 		}
 	}

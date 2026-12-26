@@ -47,7 +47,7 @@ var zipMethodNames = map[uint16]string{
 	zipMethodJPEG:      "JPEG",
 	zipMethodWavPack:   "WavPack",
 	zipMethodPPMd:      "PPMd",
-	zipMethodAES:       "AES 암호화",
+	zipMethodAES:       "AES encryption",
 }
 
 // 사용자에게 노출되는 스킬 업로드 오류 응답 문구. fsUploadSkill 이
@@ -55,16 +55,16 @@ var zipMethodNames = map[uint16]string{
 const (
 	errSkillZipParse       = "Failed to parse the archive file (must be zip format): %w"
 	errSkillZipEncrypted   = "The archive is encrypted (%s). Please upload an unencrypted zip file."
-	errSkillZipUnsupported = "지원하지 않는 압축 방식입니다: %s(method %d), 파일 %s. " +
-		"「저장(Store)」 또는 「Deflate」 방식으로 다시 압축해 주세요" +
-		"(7-Zip·WinRAR 에서는 압축 방식을 Deflate 로 선택하거나, 운영 체제 기본 압축 기능 또는 명령행 zip -r 를 사용하세요)."
+	errSkillZipUnsupported = "Unsupported compression method: %s (method %d), file %s. " +
+		"Recompress the archive with the \"Store\" or \"Deflate\" method " +
+		"(in 7-Zip or WinRAR choose Deflate as the compression method, or use the operating system's built-in compression or the command-line zip -r)."
 )
 
 func zipMethodName(m uint16) string {
 	if n, ok := zipMethodNames[m]; ok {
 		return n
 	}
-	return "알 수 없음"
+	return "unknown"
 }
 
 // newSkillZipReader parses an uploaded archive and registers the extra decompressors
@@ -72,7 +72,7 @@ func zipMethodName(m uint16) string {
 func newSkillZipReader(buf []byte) (*zip.Reader, error) {
 	zr, err := zip.NewReader(bytes.NewReader(buf), int64(len(buf)))
 	if err != nil {
-		return nil, fmt.Errorf(errSkillZipParse, err)
+		return nil, fmt.Errorf(trMsg(errSkillZipParse), err)
 	}
 	zr.RegisterDecompressor(zipMethodBzip2, func(r io.Reader) io.ReadCloser {
 		return io.NopCloser(bzip2.NewReader(r))
@@ -132,7 +132,7 @@ func checkSkillZipMethods(entries []skillZipEntry) error {
 		switch e.f.Method {
 		case zipMethodStore, zipMethodDeflate, zipMethodBzip2, zipMethodZstd, zipMethodZstdPKW:
 		default:
-			return fmt.Errorf(errSkillZipUnsupported,
+			return fmt.Errorf(trMsg(errSkillZipUnsupported),
 				zipMethodName(e.f.Method), e.f.Method, e.name)
 		}
 	}

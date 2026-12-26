@@ -91,12 +91,12 @@ func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := filepath.Join(s.m.dir, sub, id, "uploads")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		writeErr(w, 500, errChatUploadMkdir+err.Error())
+		writeErr(w, 500, trMsg(errChatUploadMkdir)+err.Error())
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxChatUpload)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeErr(w, 400, errChatUploadParse+err.Error())
+		writeErr(w, 400, trMsg(errChatUploadParse)+err.Error())
 		return
 	}
 	files := r.MultipartForm.File["file"]
@@ -112,7 +112,7 @@ func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		dest := uniqueUploadPath(dir, name)
 		if err := saveUpload(hdr, dest); err != nil {
-			writeErr(w, 500, errChatUploadSaveFailed+err.Error())
+			writeErr(w, 500, trMsg(errChatUploadSaveFailed)+err.Error())
 			return
 		}
 		base := filepath.Base(dest)

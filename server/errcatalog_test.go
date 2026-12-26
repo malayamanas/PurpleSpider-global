@@ -68,3 +68,59 @@ func TestAuthErrorsTranslated(t *testing.T) {
 		}
 	}
 }
+
+// TestErrCatalogKeysEnglishWithKorean pins the catalog contract: every key is
+// the English source text (no Hangul, no Han) and carries a Korean translation.
+func TestErrCatalogKeysEnglishWithKorean(t *testing.T) {
+	for src, tr := range errCatalog {
+		assertEnglishMessage(t, "errCatalog key", src)
+		ko, ok := tr["ko"]
+		if !ok || !containsHangul(ko) {
+			t.Errorf("errCatalog[%q] has no Korean translation: %q", src, ko)
+		}
+	}
+}
+
+// TestRoutedMessagesHaveKorean pins that the user-facing messages routed
+// through trMsg (writeErr bodies, JSON reasons, progress/test texts) keep their
+// Korean translation, so a ko user still sees Korean after the English switch.
+func TestRoutedMessagesHaveKorean(t *testing.T) {
+	msgs := []string{
+		// conversations.go
+		convErrAgentKeyEmpty, convErrAgentKeyTooLong, convErrAgentNotFound, convErrLLMProfile,
+		convErrTitleTooLong, convErrTitleOrPinned, convErrTitleEmpty, convErrBadConvID,
+		convErrIDsCount, convErrMessageEmpty, convErrBusy,
+		// notify_api.go
+		notifyErrBadJSON, notifyErrKindInvalidFmt, notifyErrNameMissing, notifyErrNameEmpty,
+		notifyErrModeInvalid, notifyErrRateNegative, notifyErrChannelID, notifyErrKindUnregFmt,
+		notifyErrDeliveryID, notifyErrChannelNotFound, notifyTestName, notifyTestClass, notifyTestSummary,
+		// side_questions.go
+		sideErrCtxNotSaved, sideErrModelConfigChanged, sideErrServiceUnavailable, sideErrTaskArchived,
+		sideErrWorkerDeleted, sideErrBadQuestion, sideErrTaskArchiving, sideErrRequestIDReused,
+		sideErrNoSnapshot, sideErrConcurrencyLimit, sideErrAnswerStopped, sideErrAnswerTimeout,
+		// server_mgmt.go
+		errMgmtToolDiscoverFail, errMgmtSkillReadMDFail, errMgmtSkillZipBadPath, errMgmtSkillFileTooLarge,
+		errMgmtSkillInstallFail, errMgmtBuildReqFail, errMgmtReqFail, errMgmtAPIReturned,
+		errMgmtParseRespFail, errMgmtTmplSyntax,
+		// sync_scopesentry.go
+		warnSSProjectMetaFmt, warnSSCompanyCreateFmt, warnSSUnknownAssetPrefix, warnSSTruncatedFmt,
+		// task_resolution.go
+		reasonLLMProfileMissing, reasonLLMProfileNoAPIKey, reasonLLMProfileInvalid,
+		reasonTaskLLMChainExhausted, reasonNoLLMAvailable, sourceNameGlobalConfig,
+		// update.go
+		updateMsgPreparing, updateMsgFailed, updateMsgStaged, updateErrNotReleaseFmt,
+		updateErrAlreadyLatestFmt, updateErrInProgress, updateErrRollbackInProgress,
+		// misc
+		errWorkersPositive, errTaskInterceptInvalidAction, errWsUploadParse, errSkillZipUnsupported,
+	}
+	for _, m := range msgs {
+		assertEnglishMessage(t, "source", m)
+		assertKoTranslation(t, "ko", m)
+	}
+	for kind, label := range chatMentionKindLabel {
+		if kind == "ip" {
+			continue // "IP" is the same in every language
+		}
+		assertKoTranslation(t, "mention."+kind, label)
+	}
+}
