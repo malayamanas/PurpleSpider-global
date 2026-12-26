@@ -188,7 +188,7 @@ split_dsn_password() {
     # An unencoded "@" in the password makes the userinfo ambiguous: refuse it
     # rather than guess and risk leaving part of the password in the DSN.
     local authority="${DSN#*://}" ats
-    authority="${authority%%[/?]*}"
+    authority="${authority%%\?*}"   # same span the userinfo match can reach (up to the query)
     ats="${authority//[^@]/}"
     if ((${#ats} > 1)); then
       die 'The DSN host part contains more than one "@"; percent-encode "@" in the password as %40'
@@ -261,7 +261,8 @@ if [[ "$MODE" == "local" ]]; then
   if [[ -n "$DSN" ]]; then
     split_dsn_password
     # Fail closed: never hand psql a DSN that still looks like it carries a password.
-    if [[ "$DSN" =~ (^|[?\&[:space:]])password[[:space:]]*= ]] || [[ "$DSN" =~ ://[^/@]*:[^/@]*@ ]]; then
+    dsn_hostpart="${DSN#*://}"; dsn_hostpart="${dsn_hostpart%%\?*}"; dsn_ats="${dsn_hostpart//[^@]/}"
+    if [[ "$DSN" =~ (^|[?\&[:space:]])password[[:space:]]*= ]] || [[ "$DSN" =~ ://[^/@]*:[^/@]*@ ]] || { [[ "$DSN" == *://* ]] && ((${#dsn_ats} > 1)); }; then
       die "Could not safely separate the password from the DSN; pass it with -W or the PGPASSWORD environment variable instead"
     fi
     target="$(redact_dsn "$DSN")"
