@@ -31,10 +31,10 @@ func hasHanzi(s string) bool {
 }
 
 // assertSurfacedExhaustion checks the error an exhausted chain hands back: it must
-// still wrap the ErrExhausted sentinel (callers rely on errors.Is), read as a
-// Korean message (no Han characters, no full-width colon), and lead with the
-// localized sentinel text. failProv's body is ASCII ("anthropic: status 402:
-// nope"), so the whole surfaced string must be Han-free.
+// still wrap the ErrExhausted sentinel (callers rely on errors.Is), read as an
+// English message (no Hangul or Han characters, no full-width colon), and lead
+// with the sentinel text. failProv's body is ASCII ("anthropic: status 402:
+// nope"), so the whole surfaced string must be free of Hangul and Han.
 func assertSurfacedExhaustion(t *testing.T, label string, err error) {
 	t.Helper()
 	if err == nil {
@@ -47,20 +47,24 @@ func assertSurfacedExhaustion(t *testing.T, label string, err error) {
 	if hasHanzi(msg) {
 		t.Errorf("%s: surfaced error still carries Chinese characters: %q", label, msg)
 	}
+	if hasHangul(msg) {
+		t.Errorf("%s: surfaced error still carries Korean characters: %q", label, msg)
+	}
 	if strings.ContainsRune(msg, '：') {
 		t.Errorf("%s: surfaced error still uses a full-width colon: %q", label, msg)
 	}
 	if !strings.HasPrefix(msg, ErrExhausted.Error()) {
-		t.Errorf("%s: surfaced error does not lead with the localized sentinel: %q", label, msg)
+		t.Errorf("%s: surfaced error does not lead with the sentinel: %q", label, msg)
 	}
 }
 
 // The chain-exhaustion error is user-facing: a worker whose whole LLM chain fails
 // records it through agent/capture.go as a "result" activity shown in the run
-// transcript. So its text must be Korean, while its identity (errors.Is) must be
+// transcript. Its source text is English (shown to every language, since
+// there is no translation layer here), while its identity (errors.Is) must be
 // preserved for callers that branch on the sentinel.
-func TestExhaustedErrorLocalized(t *testing.T) {
-	assertKoreanErrText(t, "ErrExhausted", ErrExhausted.Error())
+func TestExhaustedErrorEnglish(t *testing.T) {
+	assertEnglishErrText(t, "ErrExhausted", ErrExhausted.Error())
 
 	// Drive both surfaced paths so a future edit to either wrap site is caught.
 	streamChain := New([]*Member{
@@ -78,13 +82,16 @@ func TestExhaustedErrorLocalized(t *testing.T) {
 	assertSurfacedExhaustion(t, "Complete", cerr)
 }
 
-// assertKoreanErrText fails unless s contains Hangul and no Han character.
-func assertKoreanErrText(t *testing.T, label, s string) {
+// assertEnglishErrText fails if s is empty or contains any Hangul or Han character.
+func assertEnglishErrText(t *testing.T, label, s string) {
 	t.Helper()
-	if !hasHangul(s) {
-		t.Errorf("%s: 한글이 없습니다: %q", label, s)
+	if strings.TrimSpace(s) == "" {
+		t.Errorf("%s: empty message", label)
+	}
+	if hasHangul(s) {
+		t.Errorf("%s: still contains Korean characters: %q", label, s)
 	}
 	if hasHanzi(s) {
-		t.Errorf("%s: 중국어 한자가 남아 있습니다: %q", label, s)
+		t.Errorf("%s: still contains Chinese characters: %q", label, s)
 	}
 }
