@@ -212,12 +212,14 @@ func parseLog(line string) LogLine {
 
 func levelOf(msg string) string {
 	low := strings.ToLower(msg)
-	for _, k := range []string{"fatal", "panic", "error", "err:", "失败", "丢弃", "拒绝", "✕", "不可达"} {
+	// English keywords plus their Chinese counterparts: log text is English now,
+	// but lines from older builds or untranslated callers may still be Chinese.
+	for _, k := range []string{"fatal", "panic", "error", "err:", "failed", "failure", "dropped", "rejected", "unreachable", "失败", "丢弃", "拒绝", "✕", "不可达"} {
 		if strings.Contains(low, k) {
 			return "error"
 		}
 	}
-	for _, k := range []string{"warn", "disabled", "禁用", "skip", "stopped", "⚠", "重试"} {
+	for _, k := range []string{"warn", "disabled", "禁用", "skip", "stopped", "⚠", "retry", "retrying", "重试"} {
 		if strings.Contains(low, k) {
 			return "warn"
 		}

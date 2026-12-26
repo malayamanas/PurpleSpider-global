@@ -52,10 +52,17 @@ function fmtTime(value?: string) {
   });
 }
 
+// The model judge prefixes its reasons with "[model]"; older versions wrote "[模型]".
+const MODEL_REASON_MARKER_RE = /^\[(?:model|模型)\]\s*/;
+
+function stripModelMarker(reason: string): string {
+  return reason.replace(MODEL_REASON_MARKER_RE, "");
+}
+
 function source(row: InterceptApprovalRow) {
   if (row.decision_source) return row.decision_source;
   if (row.rule_id) return "rule";
-  return row.reason?.startsWith("[模型]") ? "model" : "unknown";
+  return row.reason && MODEL_REASON_MARKER_RE.test(row.reason) ? "model" : "unknown";
 }
 
 function originLabel(row: InterceptApprovalRow, t: Translator) {
@@ -117,7 +124,7 @@ function StatusBadge({ status }: { status: string }) {
 function MatchCell({ row, showReason = true }: { row: InterceptApprovalRow; showReason?: boolean }) {
   const t = useTranslations("approval");
   const builtinLabels = useBuiltinLabels();
-  const reason = row.reason?.replace(/^\[模型\]\s*/, "");
+  const reason = (row.reason ? stripModelMarker(row.reason) : row.reason);
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {source(row) === "model" ? (
@@ -382,7 +389,7 @@ export function ApprovalDetail({
             <MatchCell row={current} showReason={false} />
           </div>
           <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">
-            {current.reason?.replace(/^\[模型\]\s*/, "") || t("noApprovalReason")}
+            {(current.reason ? stripModelMarker(current.reason) : current.reason) || t("noApprovalReason")}
           </p>
           {audit?.decision_reason ? <p className="text-sm">{audit.decision_reason}</p> : null}
           {audit?.effective_action ? (
@@ -498,7 +505,7 @@ export function ApprovalDetail({
               ) : null}
               <CodeBlock
                 label={`${initialLabel}: ${t.has(`action.${audit.initial_action}`) ? t(`action.${audit.initial_action}`) : audit.initial_action}`}
-                text={audit.initial_reason.replace(/^\[模型\]\s*/, "")}
+                text={stripModelMarker(audit.initial_reason)}
               />
               <CodeBlock
                 label={t("executionOutput")}
