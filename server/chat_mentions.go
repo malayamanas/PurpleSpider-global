@@ -40,10 +40,15 @@ var chatMentionKindLabel = map[string]string{
 
 // The visible token survives drafts, uploads, retries and conversation history.
 // Labels are only for display: the server trusts only the type and numeric ID.
-var chatMentionPattern = regexp.MustCompile(`@\[(漏洞|资产|企业|接口|IP|应用|域名|子域名|服务)#([0-9]+)(?: [^\]\r\n]*)?\]`)
+// The web app writes English type labels (@[finding#12 ...]); the Chinese labels
+// are what older builds wrote and stay accepted so history and drafts resolve.
+var chatMentionPattern = regexp.MustCompile(`@\[(finding|asset|company|endpoint|IP|app|domain|subdomain|service|漏洞|资产|企业|接口|应用|域名|子域名|服务)#([0-9]+)(?: [^\]\r\n]*)?\]`)
 var chatMentionKinds = map[string]string{
+	"finding": "finding", "asset": "asset", "company": "company", "endpoint": "endpoint",
+	"IP": "ip", "app": "app", "domain": "root_domain", "subdomain": "subdomain", "service": "service",
+	// legacy Chinese labels
 	"漏洞": "finding", "资产": "asset", "企业": "company", "接口": "endpoint",
-	"IP": "ip", "应用": "app", "域名": "root_domain", "子域名": "subdomain", "服务": "service",
+	"应用": "app", "域名": "root_domain", "子域名": "subdomain", "服务": "service",
 }
 
 type chatMentionRef struct {

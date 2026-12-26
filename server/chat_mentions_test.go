@@ -349,3 +349,28 @@ func TestChatMentionConversationReceivesServerDetails(t *testing.T) {
 		t.Fatal("invalid reference persisted a turn")
 	}
 }
+
+// New messages carry English tokens; history and drafts written before the
+// translation carry the Chinese ones. Both must resolve to the same refs.
+func TestParseChatMentionsAcceptsEnglishAndLegacyTokens(t *testing.T) {
+	refs, err := parseChatMentions("check @[finding#12 SQLi] @[endpoint#34 GET /api] @[subdomain#5 a.b.com] @[domain#6 b.com] @[漏洞#7 旧] @[IP#8 192.0.2.1]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		kind string
+		id   int64
+	}{{"finding", 12}, {"endpoint", 34}, {"subdomain", 5}, {"root_domain", 6}, {"finding", 7}, {"ip", 8}}
+	if len(refs) != len(want) {
+		t.Fatalf("got %d refs %+v, want %d", len(refs), refs, len(want))
+	}
+	for i, w := range want {
+		if refs[i].Kind != w.kind || refs[i].ID != w.id {
+			t.Errorf("ref %d = %+v, want %s#%d", i, refs[i], w.kind, w.id)
+		}
+	}
+	// The same record mentioned in both forms counts once.
+	if refs, _ := parseChatMentions("@[finding#1 a] @[漏洞#1 b]"); len(refs) != 1 {
+		t.Errorf("duplicate across token forms: got %d refs", len(refs))
+	}
+}
