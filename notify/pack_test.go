@@ -28,7 +28,7 @@ func TestMarkdownBodyPacksWholeItemsWithinByteLimit(t *testing.T) {
 	}
 	// 头部必须如实说明本条只包含多少条、其余有多少条——否则读者会把头部
 	// 那个数字当成全部。
-	if !strings.Contains(body, "나머지") || !strings.Contains(body, "다음 메시지에서") {
+	if !strings.Contains(body, "remaining") || !strings.Contains(body, "in the next message") {
 		t.Fatalf("header should state how many entries are not included in this message:\n%s", body[:minInt(400, len(body))])
 	}
 	// 只应包含前 kept 条。
@@ -84,7 +84,7 @@ func TestTelegramPackingUsesRuneBudget(t *testing.T) {
 	if kept <= 0 || kept >= len(m.Items) {
 		t.Fatalf("should fit only part of it, got %d", kept)
 	}
-	if !strings.Contains(text, "다음 메시지") {
+	if !strings.Contains(text, "next message") {
 		t.Fatalf("should state that some remainder is not included:\n%.300s", text)
 	}
 }

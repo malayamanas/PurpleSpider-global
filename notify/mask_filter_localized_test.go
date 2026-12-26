@@ -16,21 +16,21 @@ import (
 func TestFilterValidateLocalized(t *testing.T) {
 	err := Filter{MinSeverity: "hgih"}.Validate()
 	if err == nil {
-		t.Fatal("잘못된 최소 심각도인데 오류가 없습니다")
+		t.Fatal("invalid minimum severity, but no error")
 	}
-	assertKorean(t, "Filter.Validate", err.Error())
+	assertEnglish(t, "Filter.Validate", err.Error())
 	// low/medium/high/critical 는 설정 enum 이라 원문 그대로 남아야 한다.
 	for _, tok := range []string{"low", "medium", "high", "critical"} {
 		if !strings.Contains(err.Error(), tok) {
-			t.Errorf("심각도 토큰 %q 가 사라졌습니다: %q", tok, err.Error())
+			t.Errorf("severity token %q is missing: %q", tok, err.Error())
 		}
 	}
 	// 올바른 값과 빈 값은 통과해야 한다.
 	if err := (Filter{MinSeverity: "high"}).Validate(); err != nil {
-		t.Errorf("high 는 유효한데 오류가 났습니다: %v", err)
+		t.Errorf("high is valid, but got an error: %v", err)
 	}
 	if err := (Filter{}).Validate(); err != nil {
-		t.Errorf("빈 최소 심각도는 유효한데 오류가 났습니다: %v", err)
+		t.Errorf("an empty minimum severity is valid, but got an error: %v", err)
 	}
 }
 
@@ -39,9 +39,12 @@ func TestFilterValidateLocalized(t *testing.T) {
 func TestPrepareConfigUpdateUnknownKindLocalized(t *testing.T) {
 	_, err := PrepareConfigUpdate("definitely-not-a-channel", map[string]any{}, map[string]any{})
 	if err == nil {
-		t.Fatal("미등록 채널 유형인데 오류가 없습니다")
+		t.Fatal("unregistered channel type, but no error")
 	}
-	assertKorean(t, "PrepareConfigUpdate unknown kind", err.Error())
+	assertEnglish(t, "PrepareConfigUpdate unknown kind", err.Error())
+	if err.Error() != `unregistered channel type: "definitely-not-a-channel"` {
+		t.Errorf("unexpected error text: %q", err.Error())
+	}
 }
 
 // TestDestinationChangedErrorLocalized 는 실제 경로로 ErrDestinationChangedWithoutCredentials
@@ -56,16 +59,16 @@ func TestDestinationChangedErrorLocalized(t *testing.T) {
 		map[string]any{"url": "https://attacker.example.com/hook"},
 	)
 	if err == nil {
-		t.Fatal("대상 주소를 바꾸고 자격 증명을 표태하지 않았는데 오류가 없습니다")
+		t.Fatal("destination changed without addressing the credentials, but no error")
 	}
 	var de *ErrDestinationChangedWithoutCredentials
 	if !errors.As(err, &de) {
-		t.Fatalf("예상한 오류 유형이 아닙니다: %T", err)
+		t.Fatalf("unexpected error type: %T", err)
 	}
-	assertKorean(t, "ErrDestinationChangedWithoutCredentials", err.Error())
+	assertEnglish(t, "ErrDestinationChangedWithoutCredentials", err.Error())
 	// 바뀐 대상 키·누락된 자격 증명 키 이름은 설정 필드명이라 메시지에 그대로 들어가야 한다.
 	if !strings.Contains(err.Error(), "url") || !strings.Contains(err.Error(), "headers") {
-		t.Errorf("필드 키 이름이 누락됐습니다: %q", err.Error())
+		t.Errorf("field key names are missing: %q", err.Error())
 	}
 }
 
@@ -77,11 +80,11 @@ func TestRejectMaskedInContainersLocalized(t *testing.T) {
 		map[string]any{"headers": map[string]any{"Authorization": MaskedPrefix + ":…abc123"}},
 	)
 	if err == nil {
-		t.Fatal("구조체 내부에 마스킹 센티넬을 끼워 넣었는데 오류가 없습니다")
+		t.Fatal("mask sentinel embedded inside a structure, but no error")
 	}
-	assertKorean(t, "rejectMaskedInContainers", err.Error())
+	assertEnglish(t, "rejectMaskedInContainers", err.Error())
 	// 센티넬 리터럴(__masked__)은 운영자가 어느 값이 문제인지 알 수 있게 메시지에 표시된다.
 	if !strings.Contains(err.Error(), MaskedPrefix) {
-		t.Errorf("마스킹 센티넬이 메시지에 없습니다: %q", err.Error())
+		t.Errorf("the mask sentinel is missing from the message: %q", err.Error())
 	}
 }

@@ -57,11 +57,11 @@ func labelLang() string {
 			return v
 		}
 	}
-	return "ko"
+	return "en"
 }
 
-// severityLabels / statusLabels hold the per-language display strings. "ko" keeps
-// the exact Korean values the localization golden tests pin.
+// severityLabels / statusLabels hold the per-language display strings. "en" is
+// the fallback; "ko" keeps the Korean values.
 var severityLabels = map[string]map[string]string{
 	"ko": {"critical": "🔴 심각", "high": "🟠 높음", "medium": "🟡 중간", "low": "🔵 낮음"},
 	"en": {"critical": "🔴 Critical", "high": "🟠 High", "medium": "🟡 Medium", "low": "🔵 Low"},

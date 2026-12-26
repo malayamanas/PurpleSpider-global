@@ -109,7 +109,7 @@ func TestAssetLineOmitsExcess(t *testing.T) {
 	}
 	// 超出上限时必须标注总数，否则读者不知道还有多少资产没列出来。
 	got := assetLine([]string{"a", "b", "c", "d", "e"}, 2)
-	if !strings.Contains(got, "등 5개") {
+	if !strings.Contains(got, "(5 total)") {
 		t.Fatalf("should annotate the total of 5, got %q", got)
 	}
 }
@@ -121,8 +121,8 @@ func TestSeverityAndStatusLabels(t *testing.T) {
 	if !AtLeast("critical", "") {
 		t.Fatal("empty threshold should let it through")
 	}
-	if got := StatusLabel("fixed"); got != "수정됨" {
-		t.Fatalf("unknown status mapping, got %q", got)
+	if got := StatusLabel("fixed"); got != "Fixed" {
+		t.Fatalf("known status mapping, got %q", got)
 	}
 	// 未知状态原样回显，不臆造标签。
 	if got := StatusLabel("weird_status"); got != "weird_status" {
