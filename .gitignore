@@ -83,3 +83,6 @@ secrets.env
 # PurpleSpider.exe 를 포그라운드로 띄울 때 리다이렉트한 런타임 로그
 /PurpleSpider.out.log
 /PurpleSpider.err.log
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
