@@ -59,22 +59,22 @@ func NormalizeLanguage(code string) string {
 // output language picked at runtime (settings table) layered over the bootstrap
 // default. It is the single source backend display strings (enum labels, etc.)
 // read through ActiveLanguage. nil (unit tests / standalone) → ActiveLanguage
-// falls back to "ko", which keeps the Korean localization golden tests green.
+// falls back to DefaultLanguage, so unwired callers get the English source text.
 var CurrentLanguage func() string
 
 // ActiveLanguage resolves the language for backend display strings. Precedence:
 // the runtime hook (settings table, via the server) over an unwired fallback of
-// "ko". Production always wires CurrentLanguage, so a fresh deploy resolves to the
-// configured default (DefaultLanguage = "en") through that hook; the "ko" fallback
-// only applies when the hook is absent (unit tests / standalone), so the Korean
-// localization golden tests hold without each having to pin the language.
+// DefaultLanguage. Production always wires CurrentLanguage; the fallback only
+// applies when the hook is absent (unit tests / standalone) or returns an
+// unsupported code. English is the source language of backend messages, so the
+// fallback returns them untranslated.
 func ActiveLanguage() string {
 	if CurrentLanguage != nil {
 		if v := NormalizeLanguage(CurrentLanguage()); v != "" {
 			return v
 		}
 	}
-	return "ko"
+	return DefaultLanguage
 }
 
 // Language resolves the default user-facing output language with precedence:

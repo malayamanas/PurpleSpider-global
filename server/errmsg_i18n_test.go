@@ -7,14 +7,12 @@ import (
 	"github.com/Autumn-27/PurpleSpider/config"
 )
 
-// TestTrMsgSwitchesLanguage pins the backend output-language switching: a
-// user-facing Korean message is returned verbatim under ko (and when unwired),
-// and translated to a non-Korean string under en/zh/es. This is the backend
-// analogue of the web i18n catalog — it proves writeErr responses follow the
-// configured language, not Korean only.
+// TestTrMsgSwitchesLanguage pins the backend output-language switching: an
+// English source message is returned verbatim under en, translated under
+// ko/zh/es/ja; the unwired/unknown-language fallback (DefaultLanguage = en)
+// returns the English source. This is the backend analogue of the web i18n catalog.
 func TestTrMsgSwitchesLanguage(t *testing.T) {
 	t.Cleanup(func() { config.CurrentLanguage = nil })
-
 	hasHangul := func(s string) bool {
 		for _, r := range s {
 			if unicode.Is(unicode.Hangul, r) {
@@ -23,41 +21,35 @@ func TestTrMsgSwitchesLanguage(t *testing.T) {
 		}
 		return false
 	}
-
 	// A representative catalog key (an existing server error constant value).
-	const koMsg = errAssetIDRequired
-	if !hasHangul(koMsg) {
-		t.Fatalf("precondition: source message should be Korean, got %q", koMsg)
+	const msg = errAssetIDRequired
+	if hasHangul(msg) {
+		t.Fatalf("precondition: source message should be English, got %q", msg)
 	}
-
-	// Unwired → ko passthrough.
-	config.CurrentLanguage = nil
-	if got := trMsg(koMsg); got != koMsg {
-		t.Fatalf("unwired: trMsg must pass through Korean, got %q", got)
+	// en → the source itself.
+	config.CurrentLanguage = func() string { return "en" }
+	if got := trMsg(msg); got != msg {
+		t.Fatalf("en: trMsg must return the English source, got %q", got)
 	}
-
-	// ko → passthrough (the key itself).
+	// ko → Korean.
 	config.CurrentLanguage = func() string { return "ko" }
-	if got := trMsg(koMsg); got != koMsg {
-		t.Fatalf("ko: trMsg must return the Korean source, got %q", got)
+	if got := trMsg(msg); !hasHangul(got) {
+		t.Fatalf("ko: trMsg must return the Korean translation, got %q", got)
 	}
-
-	// en/zh/es → a translated, non-empty string. en and es must carry no Hangul.
-	for _, lang := range []string{"en", "zh", "es"} {
+	// Unwired and unknown codes fall back to English: the source itself.
+	for name, lang := range map[string]func() string{"unwired": nil, "unknown": func() string { return "fr" }} {
+		config.CurrentLanguage = lang
+		if got := trMsg(msg); got != msg {
+			t.Fatalf("%s: trMsg must fall back to the English source, got %q", name, got)
+		}
+	}
+	// zh/es/ja → a translated, non-empty string different from the source.
+	for _, lang := range []string{"zh", "es", "ja"} {
 		config.CurrentLanguage = func() string { return lang }
-		got := trMsg(koMsg)
-		if got == "" || got == koMsg {
-			t.Fatalf("%s: trMsg must translate away from the Korean source, got %q", lang, got)
+		got := trMsg(msg)
+		if got == "" || got == msg {
+			t.Fatalf("%s: trMsg must translate away from the English source, got %q", lang, got)
 		}
-		if (lang == "en" || lang == "es") && hasHangul(got) {
-			t.Fatalf("%s: translation must not contain Hangul, got %q", lang, got)
-		}
-	}
-
-	// Unknown language code → ko fallback (config.NormalizeLanguage rejects it).
-	config.CurrentLanguage = func() string { return "fr" }
-	if got := trMsg(koMsg); got != koMsg {
-		t.Fatalf("unknown lang: trMsg must fall back to Korean, got %q", got)
 	}
 
 	// A string not in the catalog (propagated lower-layer error) passes through.
