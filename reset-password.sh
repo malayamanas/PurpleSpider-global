@@ -161,6 +161,19 @@ pct_decode() {
   printf -v "$1" '%b' "${v//%/\\x}"
 }
 
+# pg_unescape removes libpq backslash escapes (\x -> x) into the variable named by $1.
+pg_unescape() {
+  local v="$2" out=""
+  while [[ -n "$v" ]]; do
+    if [[ "${v:0:1}" == "\\" && ${#v} -gt 1 ]]; then
+      out+="${v:1:1}"; v="${v:2}"
+    else
+      out+="${v:0:1}"; v="${v:1}"
+    fi
+  done
+  printf -v "$1" '%s' "$out"
+}
+
 # split_dsn_password: move a password out of DSN into PGPASSWORD so it never
 # appears in psql's argv (visible in the process list). Handles every form libpq
 # accepts:
@@ -172,6 +185,15 @@ pct_decode() {
 split_dsn_password() {
   local pw="" found=0 re
   if [[ "$DSN" == *://* ]]; then
+    # An unencoded "@" in the password makes the userinfo ambiguous: refuse it
+    # rather than guess and risk leaving part of the password in the DSN.
+    local authority="${DSN#*://}" ats
+    authority="${authority%%[/?]*}"
+    ats="${authority//[^@]/}"
+    if ((${#ats} > 1)); then
+      die 'The DSN host part contains more than one "@"; percent-encode "@" in the password as %40'
+      return 1
+    fi
     re='^([A-Za-z][A-Za-z0-9+.-]*://[^:/@]*):([^@]*)@(.*)$'
     if [[ "$DSN" =~ $re ]]; then
       pct_decode pw "${BASH_REMATCH[2]}"; found=1
@@ -197,13 +219,15 @@ split_dsn_password() {
   else
     local re_q re_u val
     re_q="(^|[[:space:]])password[[:space:]]*=[[:space:]]*'((\\\\.|[^'\\\\])*)'"
-    re_u="(^|[[:space:]])password[[:space:]]*=[[:space:]]*([^[:space:]']+)"
+    # Unquoted values may contain backslash escapes (e.g. "ab\ cd") and quotes
+    # after the first character, as in libpq; the first character is not a quote.
+    re_u="(^|[[:space:]])password[[:space:]]*=[[:space:]]*((\\\\.|[^[:space:]\\\\'])(\\\\.|[^[:space:]\\\\])*)"
     while :; do
       if [[ "$DSN" =~ $re_q ]]; then
         val="${BASH_REMATCH[2]}"
-        val="${val//\\\\/$'\x01'}"; val="${val//\\\'/\'}"; pw="${val//$'\x01'/\\}"
+        pg_unescape pw "$val"
       elif [[ "$DSN" =~ $re_u ]]; then
-        pw="${BASH_REMATCH[2]}"
+        pg_unescape pw "${BASH_REMATCH[2]}"
       else
         break
       fi
