@@ -153,17 +153,67 @@ redact_dsn() {
   printf '%s' "$1" | sed -E 's#(://[^:/@]*):[^@]*@#\1:***@#; s#([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]=)[^ &]*#\1***#g'
 }
 
-# split_uri_dsn_password: for a URI DSN with a password in its userinfo, export
-# the (percent-decoded) password as PGPASSWORD and strip it from DSN, so the
-# password never appears in psql's argv. Runs in the current shell (no command
-# substitution) so the export survives. Any other DSN is left unchanged.
-split_uri_dsn_password() {
-  local re='^([A-Za-z][A-Za-z0-9+.-]*://[^:/@]*):([^@]*)@(.*)$'
-  if [[ "$DSN" =~ $re ]]; then
-    local pw="${BASH_REMATCH[2]}"
-    printf -v PGPASSWORD '%b' "${pw//%/\\x}"
+# pct_decode decodes %XX escapes into the variable named by $1 (literal
+# backslashes in the input are preserved).
+pct_decode() {
+  local v="$2"
+  v="${v//\\/\\\\}"
+  printf -v "$1" '%b' "${v//%/\\x}"
+}
+
+# split_dsn_password: move a password out of DSN into PGPASSWORD so it never
+# appears in psql's argv (visible in the process list). Handles every form libpq
+# accepts:
+#   - URI userinfo        postgres://user:pass@host/db     (percent-decoded)
+#   - URI query parameter postgres://user@host/db?password=pass  (percent-decoded)
+#   - keyword/value       host=h user=u password=pass   or   password='p a\'ss'
+# Runs in the current shell (no command substitution) so the export survives.
+# If several are present the last one wins, as in libpq.
+split_dsn_password() {
+  local pw="" found=0 re
+  if [[ "$DSN" == *://* ]]; then
+    re='^([A-Za-z][A-Za-z0-9+.-]*://[^:/@]*):([^@]*)@(.*)$'
+    if [[ "$DSN" =~ $re ]]; then
+      pct_decode pw "${BASH_REMATCH[2]}"; found=1
+      DSN="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+    fi
+    if [[ "$DSN" == *\?* ]]; then
+      local base="${DSN%%\?*}" query="${DSN#*\?}" part kept=() joined
+      local -a parts
+      IFS='&' read -r -a parts <<< "$query"
+      for part in "${parts[@]}"; do
+        if [[ "$part" == password=* ]]; then
+          pct_decode pw "${part#password=}"; found=1
+        elif [[ -n "$part" ]]; then
+          kept+=("$part")
+        fi
+      done
+      DSN="$base"
+      if ((${#kept[@]})); then
+        joined="$(IFS='&'; printf '%s' "${kept[*]}")"
+        DSN="$base?$joined"
+      fi
+    fi
+  else
+    local re_q re_u val
+    re_q="(^|[[:space:]])password[[:space:]]*=[[:space:]]*'((\\\\.|[^'\\\\])*)'"
+    re_u="(^|[[:space:]])password[[:space:]]*=[[:space:]]*([^[:space:]']+)"
+    while :; do
+      if [[ "$DSN" =~ $re_q ]]; then
+        val="${BASH_REMATCH[2]}"
+        val="${val//\\\\/$'\x01'}"; val="${val//\\\'/\'}"; pw="${val//$'\x01'/\\}"
+      elif [[ "$DSN" =~ $re_u ]]; then
+        pw="${BASH_REMATCH[2]}"
+      else
+        break
+      fi
+      found=1
+      DSN="${DSN/"${BASH_REMATCH[0]}"/ }"
+    done
+  fi
+  if ((found)); then
+    PGPASSWORD="$pw"
     export PGPASSWORD
-    DSN="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
   fi
 }
 
@@ -185,8 +235,12 @@ if [[ "$MODE" == "local" ]]; then
 
   declare -a PSQL_ARGS=()
   if [[ -n "$DSN" ]]; then
+    split_dsn_password
+    # Fail closed: never hand psql a DSN that still looks like it carries a password.
+    if [[ "$DSN" =~ (^|[?\&[:space:]])password[[:space:]]*= ]] || [[ "$DSN" =~ ://[^/@]*:[^/@]*@ ]]; then
+      die "Could not safely separate the password from the DSN; pass it with -W or the PGPASSWORD environment variable instead"
+    fi
     target="$(redact_dsn "$DSN")"
-    split_uri_dsn_password
     PSQL_ARGS=("$DSN")
   else
     [[ -n "$USER"   ]] || die "No database user (-U), and no valid config.json/DSN"
