@@ -5,6 +5,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // The application owns the envelope contract, including for saved custom prompts.
@@ -162,50 +163,76 @@ func stripCodeFence(text string) string {
 // Never extract a decision keyword from prose, arguments, or a broken JSON
 // reply. Invalid/incomplete responses follow the configured model-failure path.
 func ParseVerdict(text string) Verdict {
+	// Structural strictness applies to every decision: exactly one JSON object,
+	// only "decision" and "comment", no duplicate keys, nothing after it. These
+	// guard against ambiguous or injected replies such as a second "decision".
 	d := json.NewDecoder(strings.NewReader(stripCodeFence(text)))
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
 		return Verdict{}
 	}
-	fields := map[string]string{}
+	raw := map[string]json.RawMessage{}
 	for d.More() {
 		tok, err := d.Token()
 		if err != nil {
 			return Verdict{}
 		}
 		key, ok := tok.(string)
-		if _, duplicate := fields[key]; !ok || duplicate || (key != "decision" && key != "comment") {
+		if _, duplicate := raw[key]; !ok || duplicate || (key != "decision" && key != "comment") {
 			return Verdict{}
 		}
-		var value *string
-		if d.Decode(&value) != nil || value == nil {
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
 			return Verdict{}
 		}
-		fields[key] = *value
+		raw[key] = value
 	}
 	if tok, err := d.Token(); err != nil || tok != json.Delim('}') {
 		return Verdict{}
 	}
-	if _, err := d.Token(); err != io.EOF || len(fields) != 2 {
+	if _, err := d.Token(); err != io.EOF {
 		return Verdict{}
 	}
-	action, reason := fields["decision"], strings.TrimSpace(fields["comment"])
-	if action != "allow" && action != "ask" && action != "deny" {
+	var action string
+	if json.Unmarshal(raw["decision"], &action) != nil {
 		return Verdict{}
 	}
-	if len(reason) > 2400 {
-		return Verdict{}
+	var comment *string
+	commentOK := json.Unmarshal(raw["comment"], &comment) == nil && comment != nil
+	reason := ""
+	if commentOK {
+		reason = strings.TrimSpace(*comment)
 	}
-	if verdictCommentComplete(reason) {
-		return Verdict{Action: action, Reason: reason}
-	}
-	// A restrictive decision is honoured even when its explanation is malformed:
-	// the configured fail action may be allow, and discarding a DENY/ASK over
-	// formatting would silently loosen the gate. Only allow needs the complete
-	// three-part explanation.
-	if action == "deny" || action == "ask" {
+
+	switch action {
+	case "deny", "ask":
+		// A restrictive decision is honoured whatever state its comment is in
+		// (missing, null, non-string, malformed or oversized): the configured fail
+		// action may be allow, and discarding a DENY/ASK would silently loosen
+		// the gate. An oversized reason is truncated, not rejected.
+		return Verdict{Action: action, Reason: truncateUTF8(reason, maxVerdictReasonBytes)}
+	case "allow":
+		// allow must carry the complete three-part explanation within the limit.
+		if !commentOK || len(reason) > maxVerdictReasonBytes || !verdictCommentComplete(reason) {
+			return Verdict{}
+		}
 		return Verdict{Action: action, Reason: reason}
 	}
 	return Verdict{}
+}
+
+// maxVerdictReasonBytes bounds the stored judge explanation.
+const maxVerdictReasonBytes = 2400
+
+// truncateUTF8 cuts s to at most n bytes without splitting a multi-byte rune.
+func truncateUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	for len(s) > 0 && !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
 }
 
 // verdictCommentFormats lists the accepted comment layouts. The English form is

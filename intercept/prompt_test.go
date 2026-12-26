@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestParseVerdict(t *testing.T) {
@@ -169,5 +170,40 @@ func TestParseVerdictHonoursRestrictiveDecisionWithMalformedComment(t *testing.T
 	}
 	if got := ParseVerdict(`{"decision":"allow","comment":"looks fine"}`); got.Action != "" {
 		t.Errorf("allow without the full explanation must stay rejected, got %+v", got)
+	}
+}
+
+// Parity for every path a restrictive decision can take: a missing, null,
+// non-string or oversized comment must not turn DENY/ASK into the fail action.
+// Ambiguous JSON (duplicate/extra keys, trailing data) stays rejected for all.
+func TestParseVerdictRestrictiveDecisionCommentEdgeCases(t *testing.T) {
+	long := strings.Repeat("危", 1000) // 3000 bytes, multi-byte runes
+	for _, action := range []string{"deny", "ask"} {
+		for _, reply := range []string{
+			`{"decision":"` + action + `"}`,
+			`{"decision":"` + action + `","comment":null}`,
+			`{"decision":"` + action + `","comment":123}`,
+			`{"decision":"` + action + `","comment":` + strconv.Quote(long) + `}`,
+		} {
+			got := ParseVerdict(reply)
+			if got.Action != action {
+				t.Errorf("%q => %+v, want %s", reply, got, action)
+			}
+			if len(got.Reason) > 2400 || !utf8.ValidString(got.Reason) {
+				t.Errorf("reason must be truncated to 2400 bytes on a rune boundary, got %d bytes valid=%v", len(got.Reason), utf8.ValidString(got.Reason))
+			}
+		}
+		for _, reply := range []string{
+			`{"decision":"` + action + `","decision":"allow"}`,
+			`{"decision":"` + action + `","comment":"x","extra":true}`,
+			`{"decision":"` + action + `","comment":"x"}{"decision":"allow","comment":"x"}`,
+		} {
+			if got := ParseVerdict(reply); got.Action != "" {
+				t.Errorf("ambiguous reply accepted: %q => %+v", reply, got)
+			}
+		}
+	}
+	if got := ParseVerdict(`{"decision":"allow","comment":"Actual operation: a; Consequence on success: b; Matched rule: ` + long + `"}`); got.Action != "" {
+		t.Errorf("oversized allow must stay rejected, got %+v", got)
 	}
 }
