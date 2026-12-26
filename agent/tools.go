@@ -1289,7 +1289,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			result.EvidenceStatus = "not_bound"
 			result.EvidenceNote = "Vulnerability saved, no traffic bound. For TCP/no-packet cases you can simply continue; if you already have verified HTTP traffic, bind it afterwards with bind_finding_traffic (if available) or on the vulnerability page, then complete the evidence handoff. Do not create the vulnerability again."
 			if !findingTrafficBindingEnabled() {
-				result.EvidenceNote = "漏洞已保存。Agent 自动绑定流量已关闭，可在页面人工关联流量。"
+				result.EvidenceNote = "Vulnerability saved. Agent automatic traffic binding is disabled; traffic can be linked manually on the page."
 			}
 		}
 		raw, _ := json.Marshal(result)
