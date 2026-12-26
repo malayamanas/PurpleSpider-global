@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import ko from "../../messages/ko.json";
 import { useAgentLabels } from "./agent-i18n";
 import { useBuiltinLabels } from "./builtin-i18n";
+import toolSourcesEn from "./builtin-tool-sources.en.json";
 import toolSources from "./builtin-tool-sources.json";
 
 function labelsOf<T>(useLabels: () => T): T {
@@ -40,6 +41,24 @@ describe("useBuiltinLabels", () => {
     expect(labels.reportHeadings(report)).toBe(
       `## ${ko.builtinReportHeadings.overview}\n概述 본문\n\n## PoC\n\`\`\`text\n## 证据\n\`\`\`\n\n## ${ko.builtinReportHeadings.remediation}\nfix`,
     );
+  });
+
+  it("translates the English seed values current builds write", () => {
+    expect(labels.ruleName("[Built-in] Disk format mkfs")).toBe(ko.builtinRules.mkfs);
+    expect(labels.assetNote("[Built-in] Government website (.gov)")).toBe(ko.builtinAssetNotes.govGlobal);
+    const report = "## Overview\nbody\n\n## Remediation advice\nfix";
+    expect(labels.reportHeadings(report)).toBe(
+      `## ${ko.builtinReportHeadings.overview}\nbody\n\n## ${ko.builtinReportHeadings.remediation}\nfix`,
+    );
+    for (const [key, description] of Object.entries(toolSourcesEn)) {
+      expect(labels.toolDescription({ key, system: true, description })).toBe(
+        ko.builtinTools[key as keyof typeof ko.builtinTools],
+      );
+    }
+  });
+
+  it("covers every tool in both source files", () => {
+    expect(Object.keys(toolSourcesEn).sort()).toEqual(Object.keys(toolSources).sort());
   });
 
   it("커스텀 도구는 번역하지 않는다", () => {

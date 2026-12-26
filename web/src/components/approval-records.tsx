@@ -124,7 +124,7 @@ function StatusBadge({ status }: { status: string }) {
 function MatchCell({ row, showReason = true }: { row: InterceptApprovalRow; showReason?: boolean }) {
   const t = useTranslations("approval");
   const builtinLabels = useBuiltinLabels();
-  const reason = (row.reason ? stripModelMarker(row.reason) : row.reason);
+  const reason = row.reason ? stripModelMarker(row.reason) : row.reason;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {source(row) === "model" ? (

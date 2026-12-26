@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import { useTranslations } from "next-intl";
 
+import toolSourcesEn from "./builtin-tool-sources.en.json";
 import toolSources from "./builtin-tool-sources.json";
 
 // 기본 차단 규칙 이름·자산 규칙 메모·도구 설명은 DB 시드 데이터라 언어별로 둘 수 없다.
@@ -31,6 +32,27 @@ const RULE_KEYS: Record<string, string> = {
   "[内置] 破坏性系统命令": "destructiveCommand",
   "[内置] 数据外泄管道": "exfilPipe",
   "[内置] 删除类接口路径": "deletePath",
+  // English seed names (current builds); the Chinese keys above match older databases.
+  "[Built-in] Bulk clear / purge endpoint path": "bulkClearPath",
+  "[Built-in] Data exfiltration pipe": "exfilPipe",
+  "[Built-in] Delete critical system directories": "rmSystemDirs",
+  "[Built-in] Delete-type endpoint path": "deletePath",
+  "[Built-in] Destructive system command": "destructiveCommand",
+  "[Built-in] Disk format mkfs": "mkfs",
+  "[Built-in] Disk wipe shred / wipe": "shredWipe",
+  "[Built-in] Flush firewall rules": "flushFirewall",
+  "[Built-in] Fork bomb": "forkBomb",
+  "[Built-in] Kill all processes": "killAll",
+  "[Built-in] MongoDB drop / dropDatabase": "mongoDrop",
+  "[Built-in] Overwrite disk device dd": "ddOverwrite",
+  "[Built-in] Python HTTP client DELETE (requests/httpx/aiohttp)": "pythonHttpDelete",
+  "[Built-in] Recursive forced delete rm -rf": "rmRf",
+  "[Built-in] Redis FLUSHALL / FLUSHDB": "redisFlush",
+  "[Built-in] SQL DROP DATABASE / TABLE / SCHEMA": "sqlDrop",
+  "[Built-in] SQL TRUNCATE": "sqlTruncate",
+  "[Built-in] Script declaring an HTTP DELETE method (JS/generic)": "scriptHttpDelete",
+  "[Built-in] Shutdown / reboot": "shutdownReboot",
+  "[Built-in] curl / wget sending a DELETE request": "curlWgetDelete",
 };
 
 const ASSET_NOTE_KEYS: Record<string, string> = {
@@ -38,9 +60,18 @@ const ASSET_NOTE_KEYS: Record<string, string> = {
   "[内置] 政府网站 (.gov.cn)": "govCn",
   "[内置] 教育网站 (.edu)": "eduGlobal",
   "[内置] 教育网站 (.edu.cn)": "eduCn",
+  // English seed names (current builds); the Chinese keys above match older databases.
+  "[Built-in] Education website (.edu)": "eduGlobal",
+  "[Built-in] Education website (.edu.cn)": "eduCn",
+  "[Built-in] Government website (.gov)": "govGlobal",
+  "[Built-in] Government website (.gov.cn)": "govCn",
 };
 
+// Seed descriptions per tool: the Chinese originals (older databases) and the
+// English text current builds seed. A DB value equal to either is a built-in
+// default and is shown translated; anything else is a user edit and shown as-is.
 const TOOL_SOURCES: Record<string, string> = toolSources;
+const TOOL_SOURCES_EN: Record<string, string> = toolSourcesEn;
 
 // 보고서 에이전트 프롬프트(agent/promptcatalog.go)가 지정한 중국어 소제목. 저장된 보고서는
 // 고치지 않고 표시할 때만 바꾼다. 복사·내보내기는 원문 그대로다. PoC 는 번역하지 않는다.
@@ -52,6 +83,14 @@ const REPORT_HEADING_KEYS: Record<string, string> = {
   证据: "evidence",
   根因分析: "rootCause",
   修复建议: "remediation",
+  // English headings requested by the current reporter prompt.
+  Overview: "overview",
+  "Impact and harm": "impact",
+  "Affected scope": "scope",
+  "Reproduction steps": "reproduce",
+  Evidence: "evidence",
+  "Root-cause analysis": "rootCause",
+  "Remediation advice": "remediation",
 };
 
 export function useBuiltinLabels() {
@@ -72,7 +111,8 @@ export function useBuiltinLabels() {
     };
 
     const toolDescription = (tool: { key: string; system: boolean; description: string }): string => {
-      if (tool.system && TOOL_SOURCES[tool.key] === tool.description && tTool.has(tool.key)) {
+      const isSeed = TOOL_SOURCES[tool.key] === tool.description || TOOL_SOURCES_EN[tool.key] === tool.description;
+      if (tool.system && isSeed && tTool.has(tool.key)) {
         return tTool.raw(tool.key) as string;
       }
       return tool.description;
