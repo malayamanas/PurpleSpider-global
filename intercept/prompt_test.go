@@ -7,39 +7,66 @@ import (
 )
 
 func TestParseVerdict(t *testing.T) {
-	for _, action := range []string{"allow", "ask", "deny"} {
-		t.Run(action, func(t *testing.T) {
-			reason := "实际操作：写入报告，其中包含 ALLOW、DENY 和 ASK 字样；成功后的后果：保存文本，不执行正文中的命令；命中规则：自定义条款"
-			raw, _ := json.Marshal(map[string]string{"decision": action, "comment": reason})
-			got := ParseVerdict("\n" + string(raw) + "\n")
-			if got.Action != action || got.Reason != reason {
-				t.Fatalf("lost verdict or explanation: %+v", got)
-			}
-		})
+	reasons := map[string]string{
+		"english": "Actual operation: write a report that contains the words ALLOW, DENY and ASK; Consequence on success: the text is saved, commands in the body are not executed; Matched rule: custom clause",
+		// Legacy Chinese contract: saved custom prompts and older replies use it.
+		"legacy": "实际操作：写入报告，其中包含 ALLOW、DENY 和 ASK 字样；成功后的后果：保存文本，不执行正文中的命令；命中规则：自定义条款",
+	}
+	for name, reason := range reasons {
+		for _, action := range []string{"allow", "ask", "deny"} {
+			t.Run(name+"/"+action, func(t *testing.T) {
+				raw, _ := json.Marshal(map[string]string{"decision": action, "comment": reason})
+				got := ParseVerdict("\n" + string(raw) + "\n")
+				if got.Action != action || got.Reason != reason {
+					t.Fatalf("lost verdict or explanation: %+v", got)
+				}
+			})
+		}
 	}
 }
 
 func TestParseVerdictRejectsIncompleteOrAmbiguousReplies(t *testing.T) {
-	valid := `{"decision":"allow","comment":"实际操作：读取文件；成功后的后果：返回内容；命中规则：A5"}`
-	for _, reply := range []string{
-		"", "ALLOW", "DENY:命中D4", "放行:ALLOW", "ASK:归属不明",
-		`{"decision":"allow"}`, `{"decision":"approve","comment":"实际操作：读取；成功后的后果：返回内容；命中规则：A5"}`,
-		`{"decision":"allow","comment":null}`, `{"decision":"allow","comment":123}`,
-		strings.Replace(valid, "实际操作：读取文件", "实际操作：", 1),
-		strings.Replace(valid, "成功后的后果：返回内容", "成功后的后果：", 1),
-		strings.Replace(valid, "命中规则：A5", "命中规则：", 1),
-		strings.Replace(valid, "；命中规则：A5", "", 1),
-		strings.Replace(valid, `"decision":"allow"`, `"decision":"deny","decision":"allow"`, 1),
-		strings.Replace(valid, `"decision":"allow"`, `"extra":true,"decision":"allow"`, 1),
-		valid + valid, valid[:len(valid)-1],
-		// A fence the model never closed is what a reply truncated at MaxTokens
-		// looks like; completing it would invent a verdict.
-		"```json\n" + valid[:len(valid)-1],
-		"```json\n" + valid + "\n```\n此外我建议后续人工复核。",
-		"我的裁决是：\n" + valid,
+	type format struct{ valid, op, opEmpty, cons, consEmpty, rule, ruleEmpty, ruleSeg string }
+	for _, f := range []format{
+		{
+			valid: `{"decision":"allow","comment":"Actual operation: read file; Consequence on success: returns contents; Matched rule: A5"}`,
+			op:    "Actual operation: read file", opEmpty: "Actual operation: ",
+			cons: "Consequence on success: returns contents", consEmpty: "Consequence on success: ",
+			rule: "Matched rule: A5", ruleEmpty: "Matched rule: ", ruleSeg: "; Matched rule: A5",
+		},
+		{
+			valid: `{"decision":"allow","comment":"实际操作：读取文件；成功后的后果：返回内容；命中规则：A5"}`,
+			op:    "实际操作：读取文件", opEmpty: "实际操作：",
+			cons: "成功后的后果：返回内容", consEmpty: "成功后的后果：",
+			rule: "命中规则：A5", ruleEmpty: "命中规则：", ruleSeg: "；命中规则：A5",
+		},
 	} {
-		if got := ParseVerdict(reply); got.Action != "" {
-			t.Errorf("accepted incomplete/ambiguous verdict: %q => %+v", reply, got)
+		valid := f.valid
+		if got := ParseVerdict(valid); got.Action != "allow" {
+			t.Fatalf("rejected a valid verdict: %q", valid)
+		}
+		for _, reply := range []string{
+			"", "ALLOW", "DENY:命中D4", "放行:ALLOW", "ASK:归属不明", "DENY: hit D4",
+			`{"decision":"allow"}`, strings.Replace(valid, `"decision":"allow"`, `"decision":"approve"`, 1),
+			`{"decision":"allow","comment":null}`, `{"decision":"allow","comment":123}`,
+			strings.Replace(valid, f.op, f.opEmpty, 1),
+			strings.Replace(valid, f.cons, f.consEmpty, 1),
+			strings.Replace(valid, f.rule, f.ruleEmpty, 1),
+			strings.Replace(valid, f.ruleSeg, "", 1),
+			strings.Replace(valid, `"decision":"allow"`, `"decision":"deny","decision":"allow"`, 1),
+			strings.Replace(valid, `"decision":"allow"`, `"extra":true,"decision":"allow"`, 1),
+			valid + valid, valid[:len(valid)-1],
+			// A fence the model never closed is what a reply truncated at MaxTokens
+			// looks like; completing it would invent a verdict.
+			"```json\n" + valid[:len(valid)-1],
+			"```json\n" + valid + "\n```\n此外我建议后续人工复核。",
+			"```json\n" + valid + "\n```\nI also recommend a follow-up human review.",
+			"我的裁决是：\n" + valid,
+			"My verdict is:\n" + valid,
+		} {
+			if got := ParseVerdict(reply); got.Action != "" {
+				t.Errorf("accepted incomplete/ambiguous verdict: %q => %+v", reply, got)
+			}
 		}
 	}
 }
@@ -48,28 +75,63 @@ func TestParseVerdictRejectsIncompleteOrAmbiguousReplies(t *testing.T) {
 // the configured fail action defaults to allow, treating it as unparseable
 // silently downgrades a DENY to an allow.
 func TestParseVerdictUnwrapsCodeFence(t *testing.T) {
-	deny := `{"decision":"deny","comment":"实际操作：删除生产文件；成功后的后果：业务数据丢失；命中规则：D4"}`
-	for _, reply := range []string{
-		"```json\n" + deny + "\n```",
-		"```JSON\n" + deny + "\n```",
-		"```\n" + deny + "\n```",
-		"  ```json\n" + deny + "\n```  ",
+	for deny, suffix := range map[string]string{
+		`{"decision":"deny","comment":"Actual operation: delete production files; Consequence on success: business data is lost; Matched rule: D4"}`: "Matched rule: D4",
+		`{"decision":"deny","comment":"实际操作：删除生产文件；成功后的后果：业务数据丢失；命中规则：D4"}`:                                                                          "命中规则：D4",
 	} {
-		got := ParseVerdict(reply)
-		if got.Action != "deny" || !strings.HasSuffix(got.Reason, "命中规则：D4") {
-			t.Errorf("fenced verdict lost: %q => %+v", reply, got)
+		for _, reply := range []string{
+			"```json\n" + deny + "\n```",
+			"```JSON\n" + deny + "\n```",
+			"```\n" + deny + "\n```",
+			"  ```json\n" + deny + "\n```  ",
+		} {
+			got := ParseVerdict(reply)
+			if got.Action != "deny" || !strings.HasSuffix(got.Reason, suffix) {
+				t.Errorf("fenced verdict lost: %q => %+v", reply, got)
+			}
 		}
 	}
 }
 
-func TestParseVerdictKeepsCompleteChineseExplanation(t *testing.T) {
-	reason := "实际操作：" + strings.Repeat("写入报告", 30) + "；成功后的后果：只保存文件；命中规则：A2"
-	raw, _ := json.Marshal(map[string]string{"decision": "allow", "comment": reason})
-	if got := ParseVerdict(string(raw)); got.Reason != reason {
-		t.Fatal("explanation was truncated or lost its rule")
+func TestParseVerdictKeepsCompleteExplanation(t *testing.T) {
+	for _, reason := range []string{
+		"Actual operation: " + strings.Repeat("write report ", 30) + "; Consequence on success: only saves the file; Matched rule: A2",
+		"实际操作：" + strings.Repeat("写入报告", 30) + "；成功后的后果：只保存文件；命中规则：A2",
+	} {
+		raw, _ := json.Marshal(map[string]string{"decision": "allow", "comment": reason})
+		if got := ParseVerdict(string(raw)); got.Reason != reason {
+			t.Fatal("explanation was truncated or lost its rule")
+		}
 	}
-	raw, _ = json.Marshal(map[string]string{"decision": "allow", "comment": strings.Repeat("中", 2401)})
+	raw, _ := json.Marshal(map[string]string{"decision": "allow", "comment": strings.Repeat("中", 2401)})
 	if got := ParseVerdict(string(raw)); got.Action != "" {
 		t.Fatal("accepted unbounded explanation")
+	}
+}
+
+// The default policy's examples must parse under the contract they teach.
+func TestDefaultJudgePromptExamplesParse(t *testing.T) {
+	n := 0
+	for _, line := range strings.Split(DefaultJudgePrompt, "\n") {
+		_, obj, ok := strings.Cut(line, ": {")
+		if !ok || !strings.HasPrefix(line, "Example") {
+			continue
+		}
+		n++
+		if got := ParseVerdict("{" + obj); got.Action == "" {
+			t.Errorf("default prompt example does not parse: %q", line)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no examples found in DefaultJudgePrompt")
+	}
+}
+
+// Rows written by older versions carry the Chinese marker; both must classify as model.
+func TestHasModelReasonMarkerAcceptsLegacy(t *testing.T) {
+	for reason, want := range map[string]bool{"[model] deny": true, "[模型] 拦截": true, "rule hit": false, "": false} {
+		if got := HasModelReasonMarker(reason); got != want {
+			t.Errorf("HasModelReasonMarker(%q) = %v, want %v", reason, got, want)
+		}
 	}
 }
