@@ -3,7 +3,7 @@ package intercept
 import "github.com/Autumn-27/PurpleSpider/config"
 
 // 가로채기 판정 액션 라벨(allow/deny/ask)의 다국어 표. 판정 메시지에 쓰이며 출력 언어를
-// 따른다(config.ActiveLanguage). 미배선/미지원 언어는 ko 로 떨어진다. enum 키(allow/deny/
+// 따른다(config.ActiveLanguage). 미배선/미지원 언어는 en 으로 떨어진다. enum 키(allow/deny/
 // ask)와 소스 마커("[模型]")는 안정 식별자라 번역하지 않는다.
 var judgeActionLabels = map[string]map[string]string{
 	"en": {"allow": "allow", "deny": "deny", "ask": "ask"},
@@ -18,5 +18,5 @@ func judgeActionLang() string {
 	if _, ok := judgeActionLabels[lang]; ok {
 		return lang
 	}
-	return "ko"
+	return "en"
 }

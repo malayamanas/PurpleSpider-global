@@ -47,26 +47,26 @@ const (
 // 오류 문구는 로그인 화면(web messages auth.login.errorCredential)과 표기를 맞췄다.
 // token 은 기술 용어라 원문 그대로 둔다(로그·주석은 BRIEF 방침상 최하위라 손대지 않음).
 const (
-	authErrUnauthorized         = "인증이 필요합니다"
-	authErrTokenInvalid         = "token 이 유효하지 않거나 만료되었습니다"
-	authErrPasswordAlreadySet   = "비밀번호가 이미 설정되어 있습니다"
-	authErrPasswordEmpty        = "비밀번호를 입력해 주세요"
-	authErrPasswordTooShort     = "비밀번호는 최소 8자 이상이어야 합니다"
-	authErrPasswordTooLong      = "비밀번호는 72바이트를 넘을 수 없습니다"
-	authErrNewPasswordEmpty     = "새 비밀번호를 입력해 주세요"
-	authErrPasswordHash         = "비밀번호 암호화에 실패했습니다"
-	authErrSaveFailedPrefix     = "저장에 실패했습니다: "
-	authErrTokenGen             = "token 생성에 실패했습니다"
-	authErrBadRequest           = "요청 형식이 올바르지 않습니다"
-	authErrPasswordNotInit      = "비밀번호가 초기화되지 않았습니다. 먼저 비밀번호를 설정해 주세요"
-	authErrCurrentPasswordWrong = "현재 비밀번호가 올바르지 않습니다"
-	authErrBadCredential        = "사용자 이름 또는 비밀번호가 올바르지 않습니다"
-	authErrSetupTokenInvalid    = "설정 토큰이 올바르지 않습니다. 서버 콘솔 로그의 [auth] 줄에 출력된 설정 토큰을 입력해 주세요"
-	authErrTooManyAttempts      = "실패한 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요"
+	authErrUnauthorized         = "Authentication is required"
+	authErrTokenInvalid         = "The token is invalid or has expired"
+	authErrPasswordAlreadySet   = "A password has already been set"
+	authErrPasswordEmpty        = "Enter a password"
+	authErrPasswordTooShort     = "The password must be at least 8 characters"
+	authErrPasswordTooLong      = "The password must not exceed 72 bytes"
+	authErrNewPasswordEmpty     = "Enter a new password"
+	authErrPasswordHash         = "Failed to encrypt the password"
+	authErrSaveFailedPrefix     = "Failed to save: "
+	authErrTokenGen             = "Failed to generate a token"
+	authErrBadRequest           = "The request format is invalid"
+	authErrPasswordNotInit      = "The password has not been initialized. Set a password first"
+	authErrCurrentPasswordWrong = "The current password is incorrect"
+	authErrBadCredential        = "Incorrect username or password"
+	authErrSetupTokenInvalid    = "The setup token is incorrect. Enter the setup token printed on the [auth] line of the server console log"
+	authErrTooManyAttempts      = "Too many failed attempts. Try again later"
 	// 비밀번호 관련 읽기가 실패했을 때 돌려주는 공통 문구다. 이 핸들러들은 "읽지 못함"을
 	// "설정되지 않음"으로 취급하면 안 된다: 그렇게 취급하면 데이터베이스 장애 중에 초기화
 	// 입구가 열려, 인증되지 않은 요청이 이미 설정된 관리자 비밀번호를 덮어쓸 수 있다.
-	authErrDataSourceUnavailable = "데이터 소스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요"
+	authErrDataSourceUnavailable = "The data source is temporarily unavailable. Try again shortly"
 )
 
 // loadOrCreateJWTKey reads the 32-byte signing key from keyDir/jwt.key. keyDir is
