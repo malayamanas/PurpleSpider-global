@@ -3,6 +3,7 @@ package intercept
 import (
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -194,27 +195,40 @@ func ParseVerdict(text string) Verdict {
 	if len(reason) > 2400 {
 		return Verdict{}
 	}
-	for _, f := range verdictCommentFormats {
-		if !strings.HasPrefix(reason, f.operation) {
-			continue
-		}
-		operation, rest, ok := strings.Cut(strings.TrimPrefix(reason, f.operation), f.consequence)
-		if !ok || strings.TrimSpace(operation) == "" {
-			return Verdict{}
-		}
-		consequence, rule, ok := strings.Cut(rest, f.rule)
-		if !ok || strings.TrimSpace(consequence) == "" || strings.TrimSpace(rule) == "" {
-			return Verdict{}
-		}
+	if verdictCommentComplete(reason) {
+		return Verdict{Action: action, Reason: reason}
+	}
+	// A restrictive decision is honoured even when its explanation is malformed:
+	// the configured fail action may be allow, and discarding a DENY/ASK over
+	// formatting would silently loosen the gate. Only allow needs the complete
+	// three-part explanation.
+	if action == "deny" || action == "ask" {
 		return Verdict{Action: action, Reason: reason}
 	}
 	return Verdict{}
 }
 
-// verdictCommentFormats lists the accepted comment segment markers. The English
-// form is what JudgeOutputContract asks for; the Chinese form is the legacy
-// contract, still accepted for saved custom prompts and models that keep it.
-var verdictCommentFormats = []struct{ operation, consequence, rule string }{
-	{"Actual operation:", "; Consequence on success:", "; Matched rule:"},
-	{"实际操作：", "；成功后的后果：", "；命中规则："},
+// verdictCommentFormats lists the accepted comment layouts. The English form is
+// what JudgeOutputContract asks for; the Chinese form is the legacy contract,
+// still accepted for saved custom prompts and models that keep it. Matching is
+// tolerant of ASCII/full-width colons and semicolons, letter case and spacing,
+// because models drift on punctuation, especially across languages.
+var verdictCommentFormats = []*regexp.Regexp{
+	regexp.MustCompile(`(?is)^\s*actual\s+operation\s*[:：](.*?)[;；]\s*consequence\s+on\s+success\s*[:：](.*?)[;；]\s*matched\s+rule\s*[:：](.*)$`),
+	regexp.MustCompile(`(?s)^\s*实际操作\s*[:：](.*?)[;；]\s*成功后的后果\s*[:：](.*?)[;；]\s*命中规则\s*[:：](.*)$`),
+}
+
+// verdictCommentComplete reports whether reason states the actual operation, its
+// consequence on success and the matched rule, each non-empty.
+func verdictCommentComplete(reason string) bool {
+	for _, re := range verdictCommentFormats {
+		m := re.FindStringSubmatch(reason)
+		if m == nil {
+			continue
+		}
+		if strings.TrimSpace(m[1]) != "" && strings.TrimSpace(m[2]) != "" && strings.TrimSpace(m[3]) != "" {
+			return true
+		}
+	}
+	return false
 }

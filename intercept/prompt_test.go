@@ -2,6 +2,7 @@ package intercept
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -133,5 +134,40 @@ func TestHasModelReasonMarkerAcceptsLegacy(t *testing.T) {
 		if got := HasModelReasonMarker(reason); got != want {
 			t.Errorf("HasModelReasonMarker(%q) = %v, want %v", reason, got, want)
 		}
+	}
+}
+
+// Models drift on punctuation and case, especially across languages (an English
+// contract written with full-width semicolons, or the legacy Chinese markers
+// with ASCII ones). Those replies are still complete verdicts.
+func TestParseVerdictToleratesMarkerPunctuationAndCase(t *testing.T) {
+	for _, comment := range []string{
+		"Actual operation: read file；Consequence on success: returns contents；Matched rule: A5",
+		"actual operation: read file; consequence on success: returns contents; matched rule: A5",
+		"Actual operation:read file ;  Consequence on success : returns contents;Matched rule:A5",
+		"实际操作:读取文件;成功后的后果:返回内容;命中规则:A5",
+		"实际操作：读取文件; 成功后的后果：返回内容; 命中规则：A5",
+	} {
+		reply := `{"decision":"allow","comment":` + strconv.Quote(comment) + `}`
+		if got := ParseVerdict(reply); got.Action != "allow" {
+			t.Errorf("rejected a complete verdict with drifted punctuation/case: %q", comment)
+		}
+	}
+}
+
+// A restrictive decision must never be discarded because its explanation is
+// badly formatted: the fail action may be allow, which would turn a DENY into an
+// allow. Only allow requires the full three-part explanation.
+func TestParseVerdictHonoursRestrictiveDecisionWithMalformedComment(t *testing.T) {
+	for _, action := range []string{"deny", "ask"} {
+		for _, comment := range []string{"", "destructive command", "Actual operation: rm -rf /"} {
+			reply := `{"decision":"` + action + `","comment":` + strconv.Quote(comment) + `}`
+			if got := ParseVerdict(reply); got.Action != action {
+				t.Errorf("%s with malformed comment %q => %+v, want %s", action, comment, got, action)
+			}
+		}
+	}
+	if got := ParseVerdict(`{"decision":"allow","comment":"looks fine"}`); got.Action != "" {
+		t.Errorf("allow without the full explanation must stay rejected, got %+v", got)
 	}
 }
