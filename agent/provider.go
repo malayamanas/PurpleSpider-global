@@ -250,6 +250,15 @@ func (c Config) Provider() string {
 	return "anthropic"
 }
 
+// NeedsAPIKey reports whether this config is still missing a required credential.
+// A cloud endpoint (no custom BaseURL, so requests go to the provider's own API
+// host) needs an API key. A self-hosted or gateway endpoint reached through an
+// explicit BaseURL — a local vLLM or Ollama server, say — may be open and need
+// no key, so an empty key there is valid rather than "no provider configured".
+func (c Config) NeedsAPIKey() bool {
+	return c.APIKey == "" && c.BaseURL == ""
+}
+
 // NewProvider builds an llm.Provider from the config. When a rate is set, the
 // limiter lives on the single provider instance — so planner + all workers +
 // main agent (which share this provider) are bounded by one shared rate limit.

@@ -447,7 +447,7 @@ func (s *Server) loadLLMConfig() (agent.Config, bool) {
 	cfg.MaxTokens, cfg.MaxTokensField = p.MaxTokens, p.MaxTokensField
 	cfg.SessionHeaderKey = p.SessionHeaderKey
 	s.applyProfileRetry(&cfg, p)
-	if cfg.APIKey == "" {
+	if cfg.NeedsAPIKey() {
 		return cfg, false
 	}
 	s.cfgMu.Lock()
@@ -618,7 +618,7 @@ func (s *Server) loadProfileConfig(id int64) (agent.Config, bool) {
 	cfg.MaxTokens, cfg.MaxTokensField = p.MaxTokens, p.MaxTokensField
 	cfg.SessionHeaderKey = p.SessionHeaderKey
 	s.applyProfileRetry(&cfg, p)
-	if cfg.APIKey == "" {
+	if cfg.NeedsAPIKey() {
 		return cfg, false
 	}
 	return cfg, true
@@ -1449,8 +1449,8 @@ func (s *Server) setLLM(w http.ResponseWriter, r *http.Request) {
 		cfg.APIKey = s.llmCfg.APIKey // keep existing key if not re-entered
 		s.cfgMu.Unlock()
 	}
-	if cfg.APIKey == "" {
-		writeErr(w, 400, "api_key required")
+	if cfg.NeedsAPIKey() {
+		writeErr(w, 400, "api_key required (or set a base URL for an open self-hosted endpoint)")
 		return
 	}
 	// Validate provider construction before persisting it as the active profile.
@@ -1525,7 +1525,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		cfg.APIKey = s.llmCfg.APIKey
 		s.cfgMu.Unlock()
 	}
-	if cfg.APIKey == "" {
+	if cfg.NeedsAPIKey() {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": trMsg(errLLMTestNoAPIKey)})
 		return
 	}
