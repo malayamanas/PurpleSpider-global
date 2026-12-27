@@ -5,15 +5,16 @@ Every initiative is tracked here against **reality**: an item is only `done` whe
 the build compiles and its tests pass, with the command output recorded. "Self-
 observed" means each claim below is backed by evidence, never by assertion.
 
-**Working mode:** one initiative at a time, then pause for review. Each lands on
-its own branch via a PR (never merged by the agent). Start order follows the
-plan's sequencing (P3 enabler → P0 → …).
+**Working mode:** one initiative at a time, then pause for review. Work lands on
+a feature branch via a PR; the maintainer merges (single-maintainer repo, so PRs
+are merged directly to `main` on request after the build/test gate is green).
+Start order follows the plan's sequencing (P3 enabler → P0 → …).
 
 Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 
 | ID | Initiative | Status | Branch / PR |
 |----|------------|--------|-------------|
-| P3 | Per-run sandbox + egress control | ◐ egress allowlist proxy done (PR #3); container isolation remaining | `feat/p3-egress-allowlist-proxy` → [PR #3](https://github.com/malayamanas/PurpleSpider-global/pull/3) |
+| P3 | Per-run sandbox + egress control | ◐ P3a egress allowlist proxy ☑ MERGED (PR #3, 7 security rounds); P3b container isolation + wiring remaining | [PR #3](https://github.com/malayamanas/PurpleSpider-global/pull/3) merged → `main` `07e17f6` |
 | P0 | Finding validation & "Proven" status | ☐ | — |
 | P4 | "Copy for Agent" remediation hand-off | ☐ | — |
 | P1 | Grey-box source-code ingestion | ☐ | — |
@@ -35,7 +36,7 @@ scope gate** (`db.EvaluateAssetGate`) — but it is only enforced at the
 The plan's P3 explicitly calls for "scope enforcement at the network layer, not
 just prompt-level." So P3 is split:
 
-### P3a — Egress allowlist proxy — ☑ DONE (this PR)
+### P3a — Egress allowlist proxy — ☑ DONE & MERGED (PR #3 → `main` 07e17f6, 2026-12-27)
 
 - **What:** new `sandbox/` package with an HTTP + CONNECT forward proxy
   (`sandbox.AllowlistProxy`) that evaluates every outbound target against a
