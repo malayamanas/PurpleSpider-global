@@ -119,9 +119,20 @@ just prompt-level." So P3 is split:
     per-component** decoding — each `&`/`=` component decoded independently,
     malformed `%XX` left literal.
   These candidates are strictly additive: more block matches can only deny.
+- **Security hardening round 5 (automated review, addressed before merge):**
+  Two more URL-matching findings in `blockURLCandidates`. The reviewer's *root*
+  fix (normalize the block **rule pattern** itself) would diverge from db's
+  shared matcher — the prompt layer has the identical property — so per the
+  user's round-by-round choice these are the "at minimum" additive request-side
+  forms:
+  - *Path differential (MEDIUM):* also emit the request's original
+    `u.EscapedPath()` and uncleaned decoded path, across every authority form
+    (incl. the explicit `:80`/`:443` that `handleHTTP` produces).
+  - *Query differential (MEDIUM):* add a `+`-preserving decode and both `+` and
+    `%20` space re-encodings alongside the raw and space-decoded forms.
 - **Verification (2026-12-27):**
   - `go vet ./sandbox/` → clean.
-  - `go test ./sandbox/ -count=1 -v` → **24/24 PASS** (10 original + 14 added across four hardening rounds).
+  - `go test ./sandbox/ -count=1 -v` → **26/26 PASS** (10 original + 16 added across five hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
 ### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)

@@ -192,6 +192,35 @@ func TestScopeGateURLBlockMalformedQueryLenient(t *testing.T) {
 	}
 }
 
+func TestScopeGateURLBlockExplicitPortEncodedPath(t *testing.T) {
+	// handleHTTP pins the outbound host via net.JoinHostPort, so the gate sees an
+	// explicit :80. A port-less, canonically-encoded block rule must still match.
+	g := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/a%20b", "")}, nil)
+	for _, raw := range []string{
+		"http://app.example:80/a%20b", // encoded, explicit default port
+		"http://app.example:80/a b",   // decoded, explicit default port
+	} {
+		if d := g.Check("app.example", 80, raw); d.Allowed {
+			t.Errorf("explicit-:80 request %q should match the encoded block rule", raw)
+		}
+	}
+}
+
+func TestScopeGateURLBlockQuerySpaceEncodings(t *testing.T) {
+	// A space in a query must match whether the request (or the rule) uses '+'
+	// or '%20', via the emitted re-encodings.
+	spaceRule := NewScopeGate([]db.AssetInterceptRule{rule("fuzzy_url", "a b", "")}, nil)
+	for _, raw := range []string{"http://app.example/?x=a+b", "http://app.example/?x=a%20b"} {
+		if d := spaceRule.Check("app.example", 80, raw); d.Allowed {
+			t.Errorf("space-containing rule should match %q", raw)
+		}
+	}
+	plusRule := NewScopeGate([]db.AssetInterceptRule{rule("fuzzy_url", "a+b", "")}, nil)
+	if d := plusRule.Check("app.example", 80, "http://app.example/?x=a%20b"); d.Allowed {
+		t.Errorf("'+'-written rule should match a %%20 request via re-encoding")
+	}
+}
+
 func TestScopeGateUnspecifiedDenied(t *testing.T) {
 	g := NewScopeGate(nil, nil).(*scopeRuleGate)
 	if d := g.Check("0.0.0.0", 80, ""); d.Allowed {

@@ -83,10 +83,11 @@ func bracketHost(h string) string {
 	return h
 }
 
-// lenientUnescape decodes every valid %XX sequence (and '+' as space) and leaves
-// malformed escapes literal, so a single bad byte cannot make the whole string
-// fail to decode (the fail-open that strict url.QueryUnescape would cause).
-func lenientUnescape(s string) string {
+// lenientUnescape decodes every valid %XX sequence and leaves malformed escapes
+// literal, so a single bad byte cannot make the whole string fail to decode (the
+// fail-open that strict url.QueryUnescape would cause). When plusAsSpace is true
+// a '+' decodes to a space (query semantics); otherwise it is kept literal.
+func lenientUnescape(s string, plusAsSpace bool) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {
@@ -97,7 +98,7 @@ func lenientUnescape(s string) string {
 				continue
 			}
 		}
-		if s[i] == '+' {
+		if s[i] == '+' && plusAsSpace {
 			b.WriteByte(' ')
 			i++
 			continue
@@ -110,8 +111,8 @@ func lenientUnescape(s string) string {
 
 // lenientQueryDecode decodes each &-separated, =-split query component with
 // lenientUnescape so a malformed escape in one parameter cannot shield a block
-// term hidden in another.
-func lenientQueryDecode(raw string) string {
+// term hidden in another. plusAsSpace selects '+' handling.
+func lenientQueryDecode(raw string, plusAsSpace bool) string {
 	if raw == "" {
 		return ""
 	}
@@ -119,11 +120,39 @@ func lenientQueryDecode(raw string) string {
 	for i, p := range parts {
 		kv := strings.SplitN(p, "=", 2)
 		for j := range kv {
-			kv[j] = lenientUnescape(kv[j])
+			kv[j] = lenientUnescape(kv[j], plusAsSpace)
 		}
 		parts[i] = strings.Join(kv, "=")
 	}
 	return strings.Join(parts, "&")
+}
+
+// queryForms returns the "?..."-prefixed query variants to match a block rule
+// against (plus "" for no query): the literal query, a space-decoded form, a
+// '+'-preserving decoded form, and — when the decoded form contains spaces —
+// both the '+' and '%20' re-encodings. All are additive / fail-closed.
+func queryForms(raw string) []string {
+	out := []string{""}
+	if raw == "" {
+		return out
+	}
+	seen := map[string]bool{"": true}
+	add := func(s string) {
+		q := "?" + s
+		if s != "" && !seen[q] {
+			seen[q] = true
+			out = append(out, q)
+		}
+	}
+	add(raw)
+	decSpace := lenientQueryDecode(raw, true)
+	add(decSpace)
+	add(lenientQueryDecode(raw, false)) // '+' preserved
+	if strings.Contains(decSpace, " ") {
+		add(strings.ReplaceAll(decSpace, " ", "+"))
+		add(strings.ReplaceAll(decSpace, " ", "%20"))
+	}
+	return out
 }
 
 // authorityForms returns the host-authority strings to match against. When the
@@ -194,33 +223,35 @@ func blockURLCandidates(rawURL string) []string {
 	u.User = nil
 
 	// Fully decoded path, dot-segment and duplicate-slash normalized.
+	escPath := u.EscapedPath()
 	decPath := u.Path
-	if dec, err := url.PathUnescape(u.EscapedPath()); err == nil {
+	if dec, err := url.PathUnescape(escPath); err == nil {
 		decPath = dec
 	}
 	cleanPath := path.Clean("/" + strings.TrimLeft(decPath, "/"))
 
-	// Query forms: none, raw, and leniently-decoded (so a malformed escape in one
-	// parameter cannot shield a block term, without failing the whole decode).
-	queryForms := []string{""}
-	if u.RawQuery != "" {
-		queryForms = append(queryForms, "?"+u.RawQuery)
-		if dq := lenientQueryDecode(u.RawQuery); dq != "" && dq != u.RawQuery {
-			queryForms = append(queryForms, "?"+dq)
+	// Path forms: canonical decoded/encoded with both slash variants, plus the
+	// request's original escaped path and its uncleaned decoded form, so a rule
+	// written against any of them matches. Deduped by the per-authority loop.
+	paths := pathForms(cleanPath)
+	for _, extra := range []string{escPath, decPath} {
+		if extra != "" {
+			paths = append(paths, extra)
 		}
 	}
 
 	scheme := strings.ToLower(u.Scheme)
 	defPort := defaultPortFor(scheme)
 	hostOnly := bracketHost(u.Hostname())
+	queries := queryForms(u.RawQuery)
 
 	// Product of {authority forms} × {path forms} × {query forms}. Every extra
 	// candidate can only ADD a block match, so the rich set is strictly
 	// fail-closed.
 	for _, a := range authorityForms(hostOnly, defPort, u.Port()) {
 		base := scheme + "://" + a
-		for _, p := range pathForms(cleanPath) {
-			for _, q := range queryForms {
+		for _, p := range paths {
+			for _, q := range queries {
 				add(base + p + q)
 			}
 		}
