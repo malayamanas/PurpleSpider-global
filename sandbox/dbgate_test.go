@@ -221,6 +221,46 @@ func TestScopeGateURLBlockQuerySpaceEncodings(t *testing.T) {
 	}
 }
 
+func TestScopeGateURLBlockCanonicalPathEncoding(t *testing.T) {
+	// An exact_url block rule with an encoded path must match requests that
+	// encode the same path differently: %2f vs %2F, a %61-encoded letter, and a
+	// /./ dot segment — both sides reduced to one canonical form.
+	g := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/api%2Fadmin", "")}, nil)
+	for _, raw := range []string{
+		"http://app.example/api%2fadmin",   // lowercase hex
+		"http://app.example/api%2Fadmin",   // exact
+		"http://app.example/%61pi%2Fadmin", // %61 = 'a'
+		"http://app.example/./api%2Fadmin", // dot segment
+		"http://app.example:80/api%2fadmin", // explicit default port, as handleHTTP pins
+	} {
+		if d := g.Check("app.example", 80, raw); d.Allowed {
+			t.Errorf("request %q should match the canonical exact_url block rule", raw)
+		}
+	}
+	// A genuinely different path must still be allowed.
+	if d := g.Check("app.example", 80, "http://app.example/api/other"); !d.Allowed {
+		t.Errorf("unrelated path should be allowed, got %+v", d)
+	}
+}
+
+func TestScopeGateURLBlockCanonicalQueryEncoding(t *testing.T) {
+	// exact_url rule with an encoded-space query matches +/%20 request forms.
+	spaceRule := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/s?q=a%20b", "")}, nil)
+	for _, raw := range []string{
+		"http://app.example/s?q=a+b",
+		"http://app.example/s?q=a%20b",
+	} {
+		if d := spaceRule.Check("app.example", 80, raw); d.Allowed {
+			t.Errorf("request %q should match the canonical query block rule", raw)
+		}
+	}
+	// fuzzy_url rule with an encoded '=' (%3D) matches the decoded request.
+	eqRule := NewScopeGate([]db.AssetInterceptRule{rule("fuzzy_url", "a=b", "")}, nil)
+	if d := eqRule.Check("app.example", 80, "http://app.example/?x=a%3Db"); d.Allowed {
+		t.Errorf("%%3D-encoded '=' should match a fuzzy 'a=b' rule")
+	}
+}
+
 func TestScopeGateUnspecifiedDenied(t *testing.T) {
 	g := NewScopeGate(nil, nil).(*scopeRuleGate)
 	if d := g.Check("0.0.0.0", 80, ""); d.Allowed {

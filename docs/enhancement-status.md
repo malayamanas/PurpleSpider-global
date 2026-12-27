@@ -130,9 +130,25 @@ just prompt-level." So P3 is split:
     (incl. the explicit `:80`/`:443` that `handleHTTP` produces).
   - *Query differential (MEDIUM):* add a `+`-preserving decode and both `+` and
     `%20` space re-encodings alongside the raw and space-decoded forms.
+- **Security hardening round 6 (automated review — convergence fix):**
+  Rounds 2–5 normalized only the request side, which can never fully close a
+  parser differential because the rule pattern is matched as-written. Round 6
+  implements the reviewer's root fix in a way that still reuses db's matcher:
+  **canonicalize both sides to one normal form.**
+  - `canonURL` / `canonPercent`: RFC 3986 §6.2.2 normalization — lowercase
+    scheme/host, drop default port, uppercase `%XX`, decode only unreserved
+    chars (so `%2f`/`%2F` both stay `%2F` and never collapse to a separator),
+    remove dot-segments/dup-slashes, lenient-decode query.
+  - Request side emits the single `canonURL(request)` candidate.
+  - `expandURLBlockRules` appends canonicalized copies of each `exact_url` /
+    `fuzzy_url` **block** rule (block-only, additive, fail-closed; local to the
+    egress gate — original rules and the prompt layer unchanged).
+  This closes `%2f`↔`%2F`, `%61pi%2Fadmin`, `/./api%2Fadmin`, `+`↔`%20`, `%3D`
+  and mixed encodings, and should end the recurring URL-matching differentials
+  since both sides are now compared in one form.
 - **Verification (2026-12-27):**
   - `go vet ./sandbox/` → clean.
-  - `go test ./sandbox/ -count=1 -v` → **26/26 PASS** (10 original + 16 added across five hardening rounds).
+  - `go test ./sandbox/ -count=1 -v` → **28/28 PASS** (10 original + 18 added across six hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
 ### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)

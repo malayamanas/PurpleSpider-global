@@ -49,8 +49,123 @@ type scopeRuleGate struct {
 // product's existing prompt-layer behavior so enabling the proxy never silently
 // strands an unconfigured install. The returned gate also implements DialGuard,
 // so resolved IPs are checked against block rules at dial time.
+//
+// The BLOCK set is expanded with canonicalized copies of each URL rule (see
+// expandURLBlockRules) so that both the request and the rule are compared in one
+// normal form — closing parser/validator differentials where the two sides
+// encode the same URL differently. This is block-only and strictly additive
+// (more deny matches, never fewer), and is local to the egress gate: the
+// original rules — and the prompt-layer behavior — are unchanged.
 func NewScopeGate(block, allow []db.AssetInterceptRule) ScopeGate {
-	return &scopeRuleGate{block: block, allow: allow}
+	return &scopeRuleGate{block: expandURLBlockRules(block), allow: allow}
+}
+
+// isUnreserved reports whether c is an RFC 3986 unreserved character, which may
+// be percent-decoded during canonicalization without changing meaning.
+func isUnreserved(c byte) bool {
+	switch {
+	case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		return true
+	case c == '-', c == '.', c == '_', c == '~':
+		return true
+	}
+	return false
+}
+
+// canonPercent normalizes percent-encoding per RFC 3986 §6.2.2: uppercase the
+// hex of every valid %XX, decode only unreserved octets, and keep reserved ones
+// percent-encoded (so %2F / %2f both become %2F and never collapse into a path
+// separator). Malformed escapes are left literal.
+func canonPercent(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] == '%' && i+3 <= len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				if c := byte(v); isUnreserved(c) {
+					b.WriteByte(c)
+				} else {
+					b.WriteByte('%')
+					b.WriteString(strings.ToUpper(s[i+1 : i+3]))
+				}
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+// canonURL reduces a full URL to one canonical form for differential-free
+// comparison: lowercase scheme/host, drop the default port, percent-canonical
+// and dot-segment/dup-slash–cleaned path (without decoding %2F), lenient-decoded
+// query. Returns "" when raw is not a full scheme+host URL (e.g. a bare
+// fuzzy_url substring), which the caller handles separately.
+func canonURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	if scheme == "" || host == "" {
+		return ""
+	}
+	auth := bracketHost(host)
+	if p := u.Port(); p != "" && p != defaultPortFor(scheme) {
+		auth += ":" + p
+	}
+	cpath := path.Clean("/" + strings.TrimLeft(canonPercent(u.EscapedPath()), "/"))
+	s := scheme + "://" + auth + cpath
+	if q := lenientQueryDecode(u.RawQuery, true); q != "" {
+		s += "?" + q
+	}
+	return s
+}
+
+// expandURLBlockRules returns block with canonicalized copies of each enabled
+// exact_url / fuzzy_url rule appended, so a rule written in any encoding matches
+// a request reduced to canonical form. exact_url gains its canonURL form;
+// fuzzy_url (a substring) gains lenient-decoded and percent-canonical variants.
+func expandURLBlockRules(block []db.AssetInterceptRule) []db.AssetInterceptRule {
+	out := make([]db.AssetInterceptRule, len(block))
+	copy(out, block)
+	seen := map[string]bool{}
+	appendRule := func(kind, pattern, action string) {
+		if pattern == "" {
+			return
+		}
+		key := kind + "\x00" + pattern
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, db.AssetInterceptRule{Enabled: true, Kind: kind, Pattern: pattern, Action: action})
+	}
+	for _, r := range block {
+		if !r.Enabled {
+			continue
+		}
+		switch r.Kind {
+		case "exact_url":
+			if c := canonURL(r.Pattern); c != "" && c != r.Pattern {
+				appendRule("exact_url", c, r.Action)
+			}
+		case "fuzzy_url":
+			for _, v := range []string{
+				lenientUnescape(r.Pattern, true),
+				lenientUnescape(r.Pattern, false),
+				canonPercent(r.Pattern),
+			} {
+				if v != r.Pattern {
+					appendRule("fuzzy_url", v, r.Action)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // hostCandidates classifies an already-canonicalized host as a domain or IP.
@@ -256,6 +371,10 @@ func blockURLCandidates(rawURL string) []string {
 			}
 		}
 	}
+	// The single canonical form, matched against the canonicalized rule copies
+	// appended in expandURLBlockRules — this is the pair that closes the
+	// both-sides-differently-encoded gap.
+	add(canonURL(rawURL))
 	return out
 }
 
