@@ -3407,6 +3407,7 @@ func (s *Server) settingsPayload() map[string]any {
 	return map[string]any{
 		"output_language":          outputLang, // 사용자 대면 출력 언어(en/ko/zh/es/ja)
 		"traffic_capture":          s.m.TrafficEnabled(),
+		"egress_scope_enforce":     s.m.EgressScopeEnforced(),
 		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
 		"llm_record":               s.m.LLMRecordEnabled(),
 		"web_search_enabled":       on,
@@ -3477,6 +3478,7 @@ func (s *Server) pgDetectPython(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TrafficCapture      *bool `json:"traffic_capture"`
+		EgressScopeEnforce  *bool `json:"egress_scope_enforce"` // P3b 网络层范围强制（默认关）；对之后构建的任务 agent 生效
 		AgentTrafficBinding *bool `json:"agent_traffic_binding"`
 		LLMRecord           *bool `json:"llm_record"` // LLM 录制开关（默认关）；即时生效，无需重建 agent
 		// Web search. WebSearchEnabled/Backend toggle the tool + backend; BraveKey/TavilyKey
@@ -3649,6 +3651,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed = true
+	}
+	if req.EgressScopeEnforce != nil {
+		if err := s.m.SetEgressScopeEnforced(*req.EgressScopeEnforce); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		changed = true // per-task egress wiring is baked when the bundle is built → rebuild
 	}
 	if req.GlobalProxy != nil {
 		// Validation failure (bad scheme/host) is a client error, not a 500.

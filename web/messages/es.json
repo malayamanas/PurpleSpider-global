@@ -3122,6 +3122,12 @@
       "on": "Activado · Registrando tráfico e inyectando el proxy",
       "off": "Desactivado · Sin registro ni inyección de proxy"
     },
+    "egressScope": {
+      "title": "Aplicación de alcance de salida",
+      "desc": "Cuando está activado, los agentes de cada tarea salen a través de un proxy de lista de permitidos por tarea, encadenado delante del proxy de grabación, de modo que las reglas de intercepción de la tarea se aplican en la <b>capa de red</b>: una herramienta o un PoC reproducido no puede alcanzar físicamente un host fuera de alcance, aunque se intente guiar al modelo. La salida bloqueada se registra en la actividad de la tarea.<br></br>Cuando está desactivado (predeterminado), el alcance solo se aplica en la capa de prompt/grafo. Surte efecto para las tareas cuyos agentes se construyan tras el cambio.",
+      "on": "Activado · Aplicando el alcance de la tarea en la capa de red",
+      "off": "Desactivado · Alcance aplicado solo en la capa de prompt"
+    },
     "agentBinding": {
       "title": "Vinculación automática de tráfico del agente",
       "desc": "Desactivado de forma predeterminada. Cuando está activado, el agente de informes que se ejecuta cuando se registra una vulnerabilidad coteja las solicitudes/respuestas HTTP existentes, vincula el tráfico correspondiente y luego redacta el informe. <b>Inspeccionar paquetes y realizar llamadas adicionales a herramientas aumenta el consumo de tokens.</b><br></br>También puede generar informes con normalidad cuando el tráfico es TCP, no se capturaron paquetes o no hay tráfico coincidente. Este interruptor no afecta a la captura de tráfico, la vinculación manual ni la consulta de evidencias guardadas. Se aplica a partir de la siguiente ronda de agentes y, al desactivarlo, se rechazan de inmediato las nuevas vinculaciones automáticas.",

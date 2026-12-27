@@ -14,7 +14,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 
 | ID | Initiative | Status | Branch / PR |
 |----|------------|--------|-------------|
-| P3 | Per-run sandbox + egress control | ◐ P3a egress allowlist proxy ☑ MERGED (PR #3, 7 security rounds); P3b container isolation + wiring remaining | [PR #3](https://github.com/malayamanas/PurpleSpider-global/pull/3) merged → `main` `07e17f6` |
+| P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ on branch; container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `feat/p3b-egress-wiring` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
 | P4 | "Copy for Agent" remediation hand-off | ☐ | — |
 | P1 | Grey-box source-code ingestion | ☐ | — |
@@ -164,19 +164,69 @@ just prompt-level." So P3 is split:
   - `go test ./sandbox/ -count=1 -v` → **31/31 PASS** (10 original + 21 added across seven hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
-### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)
+### P3b — Live egress wiring (steps 1+2) — ☑ DONE (branch `feat/p3b-egress-wiring`, 2026-12-28); container (step 3) deferred
 
-Deliberately **not** bundled into P3a. Flipping the live worker exec path
-(`actool.NewBash().Call` on the host) to run inside an ephemeral per-task
-container, and routing `agent.proxyEnv` at the new allowlist proxy by default,
-are behavior changes to a running product. They need their own reviewed PR and
-are environment-dependent (Colima only shares `$HOME`). Planned sub-steps:
+**Operator decisions (recorded to prevent drift):** scope = steps 1+2 only, opt-in;
+container deferred. Composition = **chain** the scope proxy in front of the recording
+proxy (not fold the gate into the recorder), so P3a's `AllowlistProxy` is reused as the
+single enforcement point.
 
-- [ ] Wire `AllowlistProxy` into the engine: start one per task bound to that
-      task's scope, point `proxyEnv` at it (opt-in setting first, default-on later).
-- [ ] Route `EgressEvent`s into the activity/command log for the UI.
-- [ ] Per-task ephemeral container for tool exec + PoC replay (enabler for P0),
-      with teardown on completion.
+- [x] **Wire `AllowlistProxy` into the engine.** `server.(*Server).buildTaskScopeProxy`
+      builds a per-task proxy from the task's intercept rules
+      (`AssetStore.TaskInterceptRulesSplit` → `sandbox.NewScopeGate`), chains it in front
+      of the recording proxy (`SetUpstreamProxy(m.ProxyAddr())`), starts it on loopback,
+      and points the task's worker/planner/main `SetProxy` at it. Built in
+      `agentsForTask` **only when the opt-in setting is on**; on any setup failure it
+      falls back to the direct recording proxy (enforcement must never break egress).
+      Torn down via the new single eviction path `forgetTaskAgents` (bundle `close()`
+      → proxy `Close()`), replacing the three ad-hoc `delete(taskAgents, …)` sites.
+- [x] **Chaining capability in the sandbox package.** `AllowlistProxy.SetUpstreamProxy`
+      forwards allowed HTTP through the upstream (transport `Proxy`) and tunnels allowed
+      CONNECT through it (`dialTarget` issues an upstream CONNECT). Because the origin
+      dial then happens at the upstream (which has no gate), the DNS-rebinding guard is
+      preserved by a pre-forward resolved-IP check (`guardResolvedTarget`) on the chained
+      path. Denied traffic is refused here and never reaches the upstream.
+- [x] **Route `EgressEvent`s to the activity log.** The per-task proxy's `OnEvent`
+      appends a `kind=egress_denied` activity (async, non-blocking) to the task's
+      exploration for every DENY, surfacing blocked egress in the task activity feed.
+      Allows are omitted (they are already captured by the recording proxy).
+- [x] **Opt-in setting.** `egress_scope_enforce` (default off) — `db` setting +
+      `Manager.EgressScopeEnforced`/`SetEgressScopeEnforced`, surfaced in `settingsPayload`
+      and `putSettings`, with a toggle card on the system settings page (i18n ×5).
+
+**Acceptance criteria & evidence (all green):**
+- [x] Allowed HTTP is forwarded *through* the upstream (still captured) and reaches the origin — `sandbox.TestChainedHTTPForwardsThroughUpstream`.
+- [x] Allowed HTTPS CONNECT tunnels through the upstream — `sandbox.TestChainedConnectTunnelsThroughUpstream`.
+- [x] A denied target is refused at the scope proxy and never reaches the upstream — `sandbox.TestChainedDenyNeverReachesUpstream`.
+- [x] The DNS-rebinding resolved-IP guard still fires when chained — `sandbox.TestChainedResolvedIPGuardBlocksBeforeUpstream`.
+- [x] Upstream-URL validation / clearing — `sandbox.TestSetUpstreamProxyValidation`.
+- [x] End-to-end: a task's block rule, loaded by `buildTaskScopeProxy`, blocks that host (403) while in-scope hosts pass — `server.TestBuildTaskScopeProxyEnforcesTaskRules`.
+
+**Security hardening (automated review, addressed before commit):**
+- *Fail-open resolved-IP guard / rebinding TOCTOU (MEDIUM) — sandbox/egress.go:* when
+  chained, the origin dial happens at the upstream, so `guardResolvedTarget` now (a)
+  **fails closed** — a DNS resolution failure or empty result refuses egress rather than
+  silently allowing it, and (b) **pins** the one verified IP, which the caller sends to
+  the upstream (CONNECT target / forwarded URL host, hostname kept in the `Host` header),
+  so the upstream cannot re-resolve the name to a different, blocked address. Covered by
+  `sandbox.TestChainedResolutionFailureFailsClosed` + `TestChainedDialGuardHappyPath`.
+- *Fail-open enforcement gate (MEDIUM) — server/task_llm.go:* with enforcement ON, a
+  failure to build the scope proxy no longer falls through to the direct recording proxy
+  (unrestricted egress). `taskScopeGate` returns a **deny-all** gate when the task's rules
+  can't be loaded, and if no proxy can even start the agents are pointed at a dead
+  loopback address (`deadEgressProxyURL`) and the bundle is not cached (so it retries) —
+  fail closed throughout.
+
+**Verification (2026-12-28):** `go build ./...` = 0; `go vet ./...` = 0; `./sandbox` 38/38;
+`./server` + `./db` green on a clean Postgres; frontend `tsc` = 0, `biome` = 0, `check:i18n`
+all locales match.
+
+### P3b step 3 — Per-task ephemeral container — ☐ DEFERRED (own initiative)
+
+- [ ] Replace host `actool.NewBash().Call` exec with a per-task ephemeral container for
+      tool exec + PoC replay, with teardown on completion. Deferred deliberately: it is
+      environment-dependent (docker/Colima, only `$HOME` shared) and changes the execution
+      substrate of a running product, so it warrants its own reviewed initiative.
 
 ---
 
