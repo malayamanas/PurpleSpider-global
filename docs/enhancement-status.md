@@ -146,9 +146,21 @@ just prompt-level." So P3 is split:
   This closes `%2f`↔`%2F`, `%61pi%2Fadmin`, `/./api%2Fadmin`, `+`↔`%20`, `%3D`
   and mixed encodings, and should end the recurring URL-matching differentials
   since both sides are now compared in one form.
+- **Security hardening round 7 (automated review — canonicalizer refinements):**
+  Three refinements of the round-6 both-sides canonicalization:
+  - *Appended-query bypass (MEDIUM):* canonical candidate now emitted with AND
+    without its query (base and base+query), via `canonURLParts` returning the
+    two separately.
+  - *Reserved-char differential (MEDIUM):* `expandURLBlockRules` now appends a
+    **fully-decoded** `exact_url` copy too (not just reserved-encoded), so
+    `%40`↔`@`, `%3A`↔`:`, `%2F`↔`/` line up with the request's decoded candidate.
+  - *Host normalization mismatch (MEDIUM):* `canonURLParts` uses `canonicalHost`
+    (shared with the request path) instead of `strings.ToLower`; a rule whose
+    host fails canonicalization keeps its original literal rule enforced (never
+    silently unblocked).
 - **Verification (2026-12-27):**
   - `go vet ./sandbox/` → clean.
-  - `go test ./sandbox/ -count=1 -v` → **28/28 PASS** (10 original + 18 added across six hardening rounds).
+  - `go test ./sandbox/ -count=1 -v` → **31/31 PASS** (10 original + 21 added across seven hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
 ### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)

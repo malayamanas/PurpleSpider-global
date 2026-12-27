@@ -98,31 +98,44 @@ func canonPercent(s string) string {
 	return b.String()
 }
 
-// canonURL reduces a full URL to one canonical form for differential-free
-// comparison: lowercase scheme/host, drop the default port, percent-canonical
-// and dot-segment/dup-slash–cleaned path (without decoding %2F), lenient-decoded
-// query. Returns "" when raw is not a full scheme+host URL (e.g. a bare
-// fuzzy_url substring), which the caller handles separately.
-func canonURL(raw string) string {
+// canonURLParts reduces a full URL to a canonical (base, query) pair for
+// differential-free comparison: canonicalHost for the host (one normalization
+// shared with the request path — IDNA, trailing dot, unspecified rejection),
+// lowercase scheme, default port dropped, dot-segment/dup-slash–cleaned path,
+// and a lenient-decoded query returned separately so the caller can match with
+// and without it. ok is false when raw is not a full scheme+host URL (e.g. a
+// bare fuzzy_url substring) or its host fails canonicalization.
+//
+// fullyDecodePath selects the path form: false keeps reserved octets
+// percent-encoded per RFC 3986 §6.2.2 (so %2F stays a non-separator); true
+// percent-decodes the whole path so reserved-char rules (%40↔@, %3A↔:) line up
+// with the request's fully-decoded candidate. Both are emitted (block-only,
+// additive, fail-closed).
+func canonURLParts(raw string, fullyDecodePath bool) (base, query string, ok bool) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return ""
+		return "", "", false
 	}
 	scheme := strings.ToLower(u.Scheme)
-	host := strings.ToLower(u.Hostname())
-	if scheme == "" || host == "" {
-		return ""
+	if scheme == "" {
+		return "", "", false
+	}
+	host, hok := canonicalHost(u.Hostname())
+	if !hok || host == "" {
+		return "", "", false
 	}
 	auth := bracketHost(host)
 	if p := u.Port(); p != "" && p != defaultPortFor(scheme) {
 		auth += ":" + p
 	}
-	cpath := path.Clean("/" + strings.TrimLeft(canonPercent(u.EscapedPath()), "/"))
-	s := scheme + "://" + auth + cpath
-	if q := lenientQueryDecode(u.RawQuery, true); q != "" {
-		s += "?" + q
+	rawPath := canonPercent(u.EscapedPath())
+	if fullyDecodePath {
+		if dec, err := url.PathUnescape(u.EscapedPath()); err == nil {
+			rawPath = dec
+		}
 	}
-	return s
+	cpath := path.Clean("/" + strings.TrimLeft(rawPath, "/"))
+	return scheme + "://" + auth + cpath, lenientQueryDecode(u.RawQuery, true), true
 }
 
 // expandURLBlockRules returns block with canonicalized copies of each enabled
@@ -150,8 +163,17 @@ func expandURLBlockRules(block []db.AssetInterceptRule) []db.AssetInterceptRule 
 		}
 		switch r.Kind {
 		case "exact_url":
-			if c := canonURL(r.Pattern); c != "" && c != r.Pattern {
-				appendRule("exact_url", c, r.Action)
+			// Both path forms (reserved-encoded and fully-decoded), each with
+			// and without the canonical query. If the host fails
+			// canonicalization, ok is false and only the original rule (already
+			// copied into out) enforces — never silently unblocked.
+			for _, decMode := range []bool{false, true} {
+				if base, q, ok := canonURLParts(r.Pattern, decMode); ok {
+					appendRule("exact_url", base, r.Action)
+					if q != "" {
+						appendRule("exact_url", base+"?"+q, r.Action)
+					}
+				}
 			}
 		case "fuzzy_url":
 			for _, v := range []string{
@@ -371,10 +393,18 @@ func blockURLCandidates(rawURL string) []string {
 			}
 		}
 	}
-	// The single canonical form, matched against the canonicalized rule copies
-	// appended in expandURLBlockRules — this is the pair that closes the
-	// both-sides-differently-encoded gap.
-	add(canonURL(rawURL))
+	// Canonical forms, matched against the canonicalized rule copies appended in
+	// expandURLBlockRules — this is the pair that closes the
+	// both-sides-differently-encoded gap. Emit each path form (reserved-encoded
+	// and fully-decoded) with AND without the canonical query.
+	for _, decMode := range []bool{false, true} {
+		if base, q, ok := canonURLParts(rawURL, decMode); ok {
+			add(base)
+			if q != "" {
+				add(base + "?" + q)
+			}
+		}
+	}
 	return out
 }
 

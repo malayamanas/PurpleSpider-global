@@ -261,6 +261,46 @@ func TestScopeGateURLBlockCanonicalQueryEncoding(t *testing.T) {
 	}
 }
 
+func TestScopeGateURLBlockCanonicalWithAppendedQuery(t *testing.T) {
+	// A pathy exact_url block rule must still match when the request appends an
+	// arbitrary query (canonical base is emitted with and without query).
+	g := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/api%2Fadmin", "")}, nil)
+	for _, raw := range []string{
+		"http://app.example/api%2fadmin?x=1",
+		"http://app.example/./api%2Fadmin?a=b&c=d",
+		"http://app.example:80/%61pi%2Fadmin?z=9",
+	} {
+		if d := g.Check("app.example", 80, raw); d.Allowed {
+			t.Errorf("appended query must not bypass the path block rule: %q", raw)
+		}
+	}
+}
+
+func TestScopeGateURLBlockReservedCharFullyDecoded(t *testing.T) {
+	// Reserved-char encodings must match their decoded forms via the
+	// fully-decoded rule copy: %40<->@, %3A<->:, %2F<->/.
+	cases := []struct{ rulePat, reqRaw string }{
+		{"http://app.example/u%40x", "http://app.example/u@x"},
+		{"http://app.example/u@x", "http://app.example/u%40x"},
+		{"http://app.example/a%3Ab", "http://app.example/a:b"},
+		{"http://app.example/a%2Fb", "http://app.example/a/b"},
+	}
+	for _, c := range cases {
+		g := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", c.rulePat, "")}, nil)
+		if d := g.Check("app.example", 80, c.reqRaw); d.Allowed {
+			t.Errorf("rule %q should match request %q via full decode", c.rulePat, c.reqRaw)
+		}
+	}
+}
+
+func TestScopeGateURLBlockHostCanonicalization(t *testing.T) {
+	// Rule and request must share host normalization (case, trailing dot, IDNA).
+	g := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://APP.EXAMPLE./path", "")}, nil)
+	if d := g.Check("app.example", 80, "http://app.example/path"); d.Allowed {
+		t.Errorf("uppercase/trailing-dot rule host should match the canonical request host")
+	}
+}
+
 func TestScopeGateUnspecifiedDenied(t *testing.T) {
 	g := NewScopeGate(nil, nil).(*scopeRuleGate)
 	if d := g.Check("0.0.0.0", 80, ""); d.Allowed {
