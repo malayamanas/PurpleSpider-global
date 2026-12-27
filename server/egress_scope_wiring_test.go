@@ -81,3 +81,50 @@ func TestBuildTaskScopeProxyEnforcesTaskRules(t *testing.T) {
 		t.Fatalf("blocked host: got %d, want 403", resp2.StatusCode)
 	}
 }
+
+// The per-task gate must also honor GLOBAL intercept block rules (not only task rules),
+// matching the prompt layer where block = global ∪ task. Regression for the scope-bypass
+// where a globally-blocked host slipped through egress.
+func TestBuildTaskScopeProxyEnforcesGlobalRules(t *testing.T) {
+	dsn, _, err := db.DSN()
+	if err != nil {
+		t.Skipf("no database config (%v) — skipping", err)
+	}
+	pg, err := db.Open(dsn)
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	defer pg.Close()
+
+	tk, err := pg.CreateTask("P3b global rule", "goal", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.DeleteTask(tk.ID)
+
+	// A GLOBAL block rule (no task rule at all for this host).
+	rule, err := pg.CreateAssetInterceptRule("exact_domain", "globally-blocked.example", "test", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.DeleteAssetInterceptRule(rule.ID)
+
+	s := &Server{ctx: context.Background(), m: &Manager{pg: pg, dir: t.TempDir(), tasks: map[string]*Task{}}}
+	task := &Task{ID: fmt.Sprintf("%d", tk.ID), ExpID: tk.ExplorationID}
+	proxy, purl := s.buildTaskScopeProxy(task)
+	if proxy == nil {
+		t.Fatal("buildTaskScopeProxy returned nil")
+	}
+	defer proxy.Close()
+
+	pu, _ := url.Parse(purl)
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
+	resp, err := client.Get("http://globally-blocked.example/")
+	if err != nil {
+		t.Fatalf("GET globally blocked host: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("globally-blocked host: got %d, want 403 (global rule must be enforced)", resp.StatusCode)
+	}
+}

@@ -3657,7 +3657,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		changed = true // per-task egress wiring is baked when the bundle is built → rebuild
+		// The per-task egress wiring is baked when the agent bundle is built, so evict all
+		// cached bundles now (closing their scope proxies) so the next run rebuilds with
+		// the new setting. Done directly rather than relying on the `changed`→applyLLM path,
+		// which only rebuilds when the LLM is configured — a security toggle must not depend
+		// on that.
+		s.invalidateTaskAgents()
 	}
 	if req.GlobalProxy != nil {
 		// Validation failure (bad scheme/host) is a client error, not a 500.

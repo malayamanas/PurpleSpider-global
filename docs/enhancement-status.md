@@ -217,9 +217,40 @@ single enforcement point.
   loopback address (`deadEgressProxyURL`) and the bundle is not cached (so it retries) —
   fail closed throughout.
 
+**Security hardening round 2 (automated review, 8 findings, addressed before merge):**
+- *Global rules omitted from the egress gate (HIGH, self-introduced):* the per-task gate
+  used task rules only, but the prompt layer gates on `block = global ∪ task`
+  (`db.CheckAssetsIntercept` / `insertAssets`), so a globally-blocked host slipped through
+  egress. Fixed: the gate now unions `ListAssetInterceptRules()` (global) with the task
+  block rules — regression `server.TestBuildTaskScopeProxyEnforcesGlobalRules`.
+- *Stale authorization state (HIGH):* the gate snapshotted rules at bundle build, so a
+  newly-added block rule did not bind a running task. Replaced with a **live gate**
+  (`liveScopeGate`) that reloads current global+task rules per decision behind a 2s TTL
+  and **fails closed** on load error — rule changes now bind running tasks within the TTL.
+- *Fail-open gate on build failure (MEDIUM, from round 1 follow-through):* deny-all on
+  rule-load error; dead-loopback + no-cache when no proxy can start.
+- *Setting toggle unreliable (MEDIUM):* `putSettings` now calls `invalidateTaskAgents()`
+  directly after the toggle (not via the LLM-gated `changed` path), which also **closes**
+  the evicted bundles' proxies (fixing the rebuild resource leak).
+- *Cleartext-credential transmission (MEDIUM):* `SetUpstreamProxy` now rejects any non-`http`
+  scheme (the recording proxy is http); a non-http global proxy degrades to standalone
+  enforcement rather than sending a CONNECT/credentials in the clear.
+- *Sensitive data in logs (MEDIUM):* upstream proxy URL is logged via `url.Redacted()`;
+  `SetUpstreamProxy` errors no longer echo the raw URL.
+- *Inherited NO_PROXY exemptions (part of enforcement-bypass):* `proxyEnv` now clears
+  `NO_PROXY`/`no_proxy` so no host is silently exempt from the proxy.
+
+**Honest limitation (the boundary of steps 1+2, surfaced in the UI):** this is
+proxy-env enforcement — defense-in-depth, **not** a hard sandbox. A tool that ignores the
+proxy env, or the built-in browser MCP (which uses the shared proxy, not the per-task one),
+can still reach the network directly. True per-task containment (network namespace /
+container, blocking all egress except the scope proxy) is **P3b step 3**, deliberately
+deferred. The settings-page copy was corrected to say "network layer for tools that honor
+the proxy … not a hard sandbox", not "physically cannot reach".
+
 **Verification (2026-12-28):** `go build ./...` = 0; `go vet ./...` = 0; `./sandbox` 38/38;
-`./server` + `./db` green on a clean Postgres; frontend `tsc` = 0, `biome` = 0, `check:i18n`
-all locales match.
+`./server` wiring tests (task-rule + global-rule) green on a clean Postgres; `./db` green;
+frontend `tsc` = 0, `biome` = 0, `check:i18n` all locales match.
 
 ### P3b step 3 — Per-task ephemeral container — ☐ DEFERRED (own initiative)
 
@@ -227,6 +258,10 @@ all locales match.
       tool exec + PoC replay, with teardown on completion. Deferred deliberately: it is
       environment-dependent (docker/Colima, only `$HOME` shared) and changes the execution
       substrate of a running product, so it warrants its own reviewed initiative.
+- [ ] As part of step 3 (true containment): block direct egress that bypasses the per-task
+      proxy (network namespace / firewall), and route the built-in browser MCP through the
+      per-task scope proxy (today it uses the shared recording proxy). These are the
+      bypass paths that make steps 1+2 defense-in-depth rather than a hard sandbox.
 
 ---
 

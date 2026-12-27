@@ -186,10 +186,17 @@ func (p *AllowlistProxy) SetUpstreamProxy(rawURL string) error {
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return fmt.Errorf("invalid upstream proxy URL %q: %w", rawURL, err)
+		return fmt.Errorf("invalid upstream proxy URL: %w", err)
 	}
 	if u.Host == "" {
-		return fmt.Errorf("upstream proxy URL %q has no host", rawURL)
+		return fmt.Errorf("upstream proxy URL has no host")
+	}
+	// Only a plaintext http upstream is supported. dialTarget speaks the CONNECT
+	// handshake (and any proxy credentials) in cleartext over the TCP connection, so an
+	// https or socks5 upstream would leak credentials / not speak the expected protocol;
+	// reject them rather than transmit in the clear. The recording proxy is http.
+	if u.Scheme != "http" {
+		return fmt.Errorf("unsupported upstream proxy scheme %q (only http is supported)", u.Scheme)
 	}
 	p.upstream = u
 	// The plain-HTTP path forwards through the upstream automatically via the

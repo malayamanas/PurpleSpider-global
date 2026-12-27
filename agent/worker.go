@@ -210,6 +210,10 @@ func proxyEnv(proxyAddr, caCert string) []string {
 		"http_proxy=" + proxyAddr, "https_proxy=" + proxyAddr,
 		"ALL_PROXY=" + proxyAddr, "all_proxy=" + proxyAddr, // socks5 egress: curl reads only this
 		"NODE_USE_ENV_PROXY=1", // Node 24+: honor HTTP(S)_PROXY in built-in fetch/http
+		// Clear any NO_PROXY inherited from the host environment: an exemption list would
+		// let a tool reach a host directly, outside the proxy (and so outside scope
+		// enforcement). Empty = no host is exempt.
+		"NO_PROXY=", "no_proxy=",
 	}
 	if caCert != "" {
 		env = append(env,

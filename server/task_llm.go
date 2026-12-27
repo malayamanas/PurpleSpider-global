@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"iter"
 	"log"
+	"net"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Autumn-27/norma/llm"
@@ -557,8 +560,14 @@ func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 
 func (s *Server) invalidateTaskAgents() {
 	s.taskAgentMu.Lock()
+	old := s.taskAgents
 	s.taskAgents = map[string]*taskAgentBundle{}
 	s.taskAgentMu.Unlock()
+	// Release each evicted bundle's egress scope proxy (outside the lock). Without this,
+	// a rebuild-all would orphan every per-task proxy's listener and goroutine.
+	for _, b := range old {
+		b.close()
+	}
 }
 
 // forgetTaskAgents removes a task's cached agent bundle and releases its runtime
@@ -670,30 +679,76 @@ func denyAllScopeGate(reason string) sandbox.ScopeGate {
 	})
 }
 
-// taskScopeGate builds the scope gate from the task's intercept rules. It NEVER returns
-// nil: on any failure to load the rules it returns a deny-all gate, so an enabled
-// enforcement that cannot read its rules fails closed rather than open.
+// liveScopeGate is the per-task egress gate. It loads the CURRENT intercept rules on
+// each decision (behind a short TTL cache to bound DB load), so (a) it includes the
+// GLOBAL block rules exactly like the prompt-layer gate (db.CheckAssetsIntercept /
+// insertAssets: block = global ∪ task, allow = task), and (b) rule changes propagate to
+// already-running tasks within the TTL rather than only on a bundle rebuild. It fails
+// CLOSED: any rule-load error yields a deny-all gate for that window, then retries.
+//
+// It implements sandbox.DialGuard (via the delegate gate) so the proxy installs the
+// resolved-IP rebinding guard; the delegate is always a *scopeRuleGate from
+// sandbox.NewScopeGate, which carries CheckResolvedIP.
+type liveScopeGate struct {
+	s      *Server
+	taskID int64
+	ttl    time.Duration
+
+	mu     sync.Mutex
+	cached sandbox.ScopeGate
+	exp    time.Time
+}
+
+func (g *liveScopeGate) current() sandbox.ScopeGate {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cached != nil && time.Now().Before(g.exp) {
+		return g.cached
+	}
+	block, err1 := g.s.m.pg.ListAssetInterceptRules()
+	tb, ta, err2 := g.s.m.pg.Assets().TaskInterceptRulesSplit(g.taskID)
+	if err1 != nil || err2 != nil {
+		log.Printf("[egress-scope] task %d: load intercept rules (global=%v task=%v) — failing closed (deny-all)", g.taskID, err1, err2)
+		g.cached = denyAllScopeGate("intercept rules unavailable")
+	} else {
+		// block = global ∪ task (fail-closed union, matches the prompt layer); allow = task.
+		g.cached = sandbox.NewScopeGate(append(append([]db.AssetInterceptRule{}, block...), tb...), ta)
+	}
+	g.exp = time.Now().Add(g.ttl)
+	return g.cached
+}
+
+func (g *liveScopeGate) Check(host string, port int, rawURL string) sandbox.Decision {
+	return g.current().Check(host, port, rawURL)
+}
+
+func (g *liveScopeGate) CheckResolvedIP(ip net.IP, port int) sandbox.Decision {
+	if dg, ok := g.current().(sandbox.DialGuard); ok {
+		return dg.CheckResolvedIP(ip, port)
+	}
+	// A deny-all delegate (error window) has no DialGuard; fail closed.
+	return sandbox.Decision{Allowed: false, Reason: "egress scope unavailable (fail-closed)"}
+}
+
+// taskScopeGate returns the per-task live gate. It NEVER returns nil; on a bad task id
+// it returns a deny-all gate (enforcement on but unusable → fail closed).
 func (s *Server) taskScopeGate(t *Task) sandbox.ScopeGate {
 	taskID, err := strconv.ParseInt(t.ID, 10, 64)
 	if err != nil {
 		log.Printf("[egress-scope] task %s: bad task id (%v) — failing closed (deny-all)", t.ID, err)
 		return denyAllScopeGate("invalid task id")
 	}
-	block, allow, err := s.m.pg.Assets().TaskInterceptRulesSplit(taskID)
-	if err != nil {
-		log.Printf("[egress-scope] task %s: load intercept rules (%v) — failing closed (deny-all)", t.ID, err)
-		return denyAllScopeGate("intercept rules unavailable")
-	}
-	return sandbox.NewScopeGate(block, allow)
+	return &liveScopeGate{s: s, taskID: taskID, ttl: 2 * time.Second}
 }
 
 func (s *Server) buildTaskScopeProxy(t *Task) (*sandbox.AllowlistProxy, string) {
 	proxy := sandbox.NewAllowlistProxy(s.taskScopeGate(t))
-	// Chain to the recording proxy (may be "" when capture is off → standalone,
-	// still enforcing, just not recording).
+	// Chain to the recording proxy (may be "" when capture is off → standalone, still
+	// enforcing, just not recording). A non-http upstream (e.g. a socks5 global proxy) is
+	// rejected by SetUpstreamProxy; degrade to standalone (enforcement preserved, chaining
+	// skipped) rather than failing closed, since scope is still fully enforced directly.
 	if err := proxy.SetUpstreamProxy(s.m.ProxyAddr()); err != nil {
-		log.Printf("[egress-scope] task %s: set upstream: %v", t.ID, err)
-		return nil, ""
+		log.Printf("[egress-scope] task %s: upstream chaining unavailable (%v) — enforcing standalone", t.ID, err)
 	}
 	expID := t.ExpID
 	pg := s.m.pg
@@ -716,8 +771,20 @@ func (s *Server) buildTaskScopeProxy(t *Task) (*sandbox.AllowlistProxy, string) 
 		log.Printf("[egress-scope] task %s: start proxy: %v", t.ID, err)
 		return nil, ""
 	}
-	log.Printf("[egress-scope] task %s: enforcing scope at %s (upstream=%q)", t.ID, addr, s.m.ProxyAddr())
+	log.Printf("[egress-scope] task %s: enforcing scope at %s (upstream=%s)", t.ID, addr, redactProxyURL(s.m.ProxyAddr()))
 	return proxy, proxy.ProxyURL()
+}
+
+// redactProxyURL renders a proxy URL for logs without any embedded credentials.
+func redactProxyURL(raw string) string {
+	if raw == "" {
+		return "(none)"
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "(set)"
+	}
+	return u.Redacted()
 }
 
 func (s *Server) syncTaskLLMState(pt *db.Task) {

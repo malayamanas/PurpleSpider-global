@@ -3124,7 +3124,7 @@
     },
     "egressScope": {
       "title": "Aplicación de alcance de salida",
-      "desc": "Cuando está activado, los agentes de cada tarea salen a través de un proxy de lista de permitidos por tarea, encadenado delante del proxy de grabación, de modo que las reglas de intercepción de la tarea se aplican en la <b>capa de red</b>: una herramienta o un PoC reproducido no puede alcanzar físicamente un host fuera de alcance, aunque se intente guiar al modelo. La salida bloqueada se registra en la actividad de la tarea.<br></br>Cuando está desactivado (predeterminado), el alcance solo se aplica en la capa de prompt/grafo. Surte efecto para las tareas cuyos agentes se construyan tras el cambio.",
+      "desc": "Cuando está activado, los agentes de cada tarea salen a través de un proxy de lista de permitidos por tarea, encadenado delante del proxy de grabación, aplicando las reglas de intercepción de la tarea (globales + de tarea) en la <b>capa de red</b> para las herramientas que respetan el proxy (comandos de shell, WebFetch). La salida bloqueada se registra en la actividad de la tarea. Es defensa en profundidad sobre la capa de prompt/grafo; <b>no</b> es un sandbox estricto: una herramienta que ignore el proxy, o el navegador integrado, aún puede alcanzar la red directamente. El aislamiento completo por tarea requiere el paso del contenedor efímero (previsto).<br></br>Cuando está desactivado (predeterminado), el alcance solo se aplica en la capa de prompt/grafo. Surte efecto para las tareas cuyos agentes se construyan tras el cambio.",
       "on": "Activado · Aplicando el alcance de la tarea en la capa de red",
       "off": "Desactivado · Alcance aplicado solo en la capa de prompt"
     },

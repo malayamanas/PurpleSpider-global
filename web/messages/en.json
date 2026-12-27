@@ -3124,7 +3124,7 @@
     },
     "egressScope": {
       "title": "Egress Scope Enforcement",
-      "desc": "When on, each task's agents egress through a per-task allowlist proxy chained in front of the recording proxy, so the task's intercept rules are enforced at the <b>network layer</b> — a tool or replayed PoC physically cannot reach an out-of-scope host, even if the model is steered to try. Blocked egress is logged to the task activity feed.<br></br>When off (default), scope is enforced only at the prompt/graph layer. Takes effect for tasks whose agents are built after toggling.",
+      "desc": "When on, each task's agents egress through a per-task allowlist proxy chained in front of the recording proxy, enforcing the task's intercept rules (global + task) at the <b>network layer</b> for tools that honor the proxy (shell commands, WebFetch). Blocked egress is logged to the task activity feed. This is defense-in-depth on top of the prompt/graph layer — it is <b>not</b> a hard sandbox: a tool that ignores the proxy, or the built-in browser, can still reach the network directly. Full per-task isolation requires the ephemeral container step (planned).<br></br>When off (default), scope is enforced only at the prompt/graph layer. Takes effect for tasks whose agents are built after toggling.",
       "on": "On · Enforcing task scope at the network layer",
       "off": "Off · Scope enforced at the prompt layer only"
     },
