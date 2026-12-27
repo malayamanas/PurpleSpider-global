@@ -40,6 +40,16 @@ func (s *eventSink) count() int {
 	return len(s.events)
 }
 
+func (s *eventSink) hostsSeen() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.events))
+	for i, e := range s.events {
+		out[i] = e.Host
+	}
+	return out
+}
+
 // startUpstreamProxy starts a permissive AllowlistProxy that stands in for the
 // recording/MITM proxy, recording every target it is asked to reach.
 func startUpstreamProxy(t *testing.T) (proxyURL string, sink *eventSink) {
@@ -253,6 +263,42 @@ func TestChainedResolutionFailureFailsClosed(t *testing.T) {
 	}
 }
 
+// On the chained plain-HTTP path with a DialGuard gate, the request the upstream proxy
+// receives must target the PINNED resolved IP, never the hostname — otherwise the
+// upstream could re-resolve the name to a rebind address. Uses "localhost" (a hostname,
+// not an IP literal) so the pin is observable: the upstream must see an IP literal.
+func TestChainedHTTPPinsResolvedIP(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer origin.Close()
+	port := mustPort(t, origin.URL)
+
+	upURL, upSink := startUpstreamProxy(t)
+	scopeAddr, _ := startScopeProxy(t, ipAllowingGate{}, upURL)
+
+	// Request the hostname form; the pinned IP (not "localhost") must reach the upstream.
+	resp, err := clientThrough(t, "http://"+scopeAddr).Get("http://localhost:" + port + "/")
+	if err == nil {
+		resp.Body.Close()
+	}
+	var sawHostname, sawIP bool
+	for _, h := range upSink.hostsSeen() {
+		if h == "localhost" {
+			sawHostname = true
+		}
+		if net.ParseIP(h) != nil {
+			sawIP = true
+		}
+	}
+	if sawHostname {
+		t.Fatalf("PIN BROKEN: upstream received hostname 'localhost' — rebinding window open (hosts=%v)", upSink.hostsSeen())
+	}
+	if !sawIP {
+		t.Fatalf("expected the upstream to receive the pinned IP literal, got hosts=%v", upSink.hostsSeen())
+	}
+}
+
 func TestSetUpstreamProxyValidation(t *testing.T) {
 	p := NewAllowlistProxy(AllowAll)
 	if err := p.SetUpstreamProxy("://nohost"); err == nil {
@@ -279,4 +325,13 @@ func mustHost(t *testing.T, rawURL string) string {
 		t.Fatalf("parse %q: %v", rawURL, err)
 	}
 	return u.Hostname()
+}
+
+func mustPort(t *testing.T, rawURL string) string {
+	t.Helper()
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse %q: %v", rawURL, err)
+	}
+	return u.Port()
 }

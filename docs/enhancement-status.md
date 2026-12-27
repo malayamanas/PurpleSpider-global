@@ -232,13 +232,35 @@ single enforcement point.
 - *Setting toggle unreliable (MEDIUM):* `putSettings` now calls `invalidateTaskAgents()`
   directly after the toggle (not via the LLM-gated `changed` path), which also **closes**
   the evicted bundles' proxies (fixing the rebuild resource leak).
-- *Cleartext-credential transmission (MEDIUM):* `SetUpstreamProxy` now rejects any non-`http`
-  scheme (the recording proxy is http); a non-http global proxy degrades to standalone
-  enforcement rather than sending a CONNECT/credentials in the clear.
+- *Cleartext-credential transmission (MEDIUM):* `SetUpstreamProxy` rejects any non-`http`
+  scheme (the recording proxy is http), so a CONNECT/credentials are never sent in the
+  clear to an https/socks5 upstream.
 - *Sensitive data in logs (MEDIUM):* upstream proxy URL is logged via `url.Redacted()`;
   `SetUpstreamProxy` errors no longer echo the raw URL.
 - *Inherited NO_PROXY exemptions (part of enforcement-bypass):* `proxyEnv` now clears
   `NO_PROXY`/`no_proxy` so no host is silently exempt from the proxy.
+
+**Security hardening round 3 (automated review, addressed before merge):**
+- *Chained plain-HTTP IP pin did not hold (HIGH):* a deciding regression test
+  (`sandbox.TestChainedHTTPPinsResolvedIP`) proved that setting `URL.Host` to the verified
+  IP does NOT pin the address through an HTTP-proxy transport — the upstream received the
+  hostname and could re-resolve it (rebinding window). Fixed: on the chained+guarded HTTP
+  path we now CONNECT-tunnel to the exact verified IP through the upstream (`dialTarget`)
+  and send an origin-form request through the tunnel, so the upstream connects to the
+  pinned IP while still recording the cleartext HTTP inside the tunnel. (HTTPS CONNECT
+  already pinned the IP in `dialTarget`.)
+- *Standalone fallback was a proxy bypass (MEDIUM):* when a non-empty upstream is configured
+  but cannot be chained, `buildTaskScopeProxy` now FAILS CLOSED (dead egress) instead of
+  running standalone — standalone would leak the source IP past a configured egress proxy
+  and skip recording. Standalone is used only when no upstream is configured (`ProxyAddr()==""`).
+- *Rebuild tore down running egress (MEDIUM, self-introduced in round 2):* the per-task
+  proxy now lives in `s.taskProxies` keyed by task id — its lifetime is the TASK's, not the
+  agent bundle's. `invalidateTaskAgents` (an unrelated LLM-config rebuild) no longer closes
+  it; it is closed only when the task is forgotten (`forgetTaskAgents`) or enforcement is
+  toggled (`resetTaskProxies`). Because the gate is live, reusing the proxy across rebuilds
+  still enforces current rules. This fixes both the round-2 leak and the in-flight teardown.
+- *Not addressed (noted as future hardening):* a per-task random proxy credential (so a
+  recycled loopback port cannot serve another task) — low risk on loopback, deferred.
 
 **Honest limitation (the boundary of steps 1+2, surfaced in the UI):** this is
 proxy-env enforcement — defense-in-depth, **not** a hard sandbox. A tool that ignores the
@@ -248,9 +270,10 @@ container, blocking all egress except the scope proxy) is **P3b step 3**, delibe
 deferred. The settings-page copy was corrected to say "network layer for tools that honor
 the proxy … not a hard sandbox", not "physically cannot reach".
 
-**Verification (2026-12-28):** `go build ./...` = 0; `go vet ./...` = 0; `./sandbox` 38/38;
-`./server` wiring tests (task-rule + global-rule) green on a clean Postgres; `./db` green;
-frontend `tsc` = 0, `biome` = 0, `check:i18n` all locales match.
+**Verification (2026-12-28):** `go build ./...` = 0; `go vet ./...` = 0; `./sandbox` 39/39
+(incl. the IP-pin regression); `./server` wiring tests (task-rule + global-rule) + full
+`./server`/`./agent`/`./db` green on a clean Postgres; frontend `tsc` = 0, `biome` = 0,
+`check:i18n` all locales match.
 
 ### P3b step 3 — Per-task ephemeral container — ☐ DEFERRED (own initiative)
 

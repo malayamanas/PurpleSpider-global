@@ -502,10 +502,14 @@ func (p *AllowlistProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "egress denied by scope: "+d.Reason, http.StatusForbidden)
 		return
 	}
-	// When chained, the transport dials the upstream proxy (not the origin), so the
-	// dialer's ControlContext never sees the origin IP — apply the block guard here and
-	// pin the verified IP into the forwarded URL (keeping the hostname Host header for
-	// vhost routing) so the upstream connects to exactly that address.
+	// When chained, the transport sends the request to the upstream proxy in absolute
+	// form; the upstream then RESOLVES the authority itself. Setting outReq.URL.Host to a
+	// verified IP does NOT reliably pin the address — the upstream may re-resolve the
+	// hostname (reopening the rebinding window). So when a DialGuard verified a resolved
+	// IP, we CONNECT-tunnel to that exact IP through the upstream ourselves (dialTarget)
+	// and send an origin-form request through the tunnel; the upstream still records the
+	// cleartext HTTP inside the tunnel but connects to exactly the pinned IP.
+	rt := p.transport
 	if p.chained() {
 		ip, err := p.guardResolvedTarget(r.Context(), host, port)
 		if err != nil {
@@ -514,11 +518,21 @@ func (p *AllowlistProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if ip != nil {
 			outReq.Host = net.JoinHostPort(host, strconv.Itoa(port)) // Host header keeps the name
-			outReq.URL.Host = net.JoinHostPort(ip.String(), strconv.Itoa(port))
+			pinned := net.JoinHostPort(ip.String(), strconv.Itoa(port))
+			outReq.URL.Host = pinned
+			pinnedTr := &http.Transport{
+				Proxy:             nil, // dialTarget already tunnels through the upstream
+				DisableKeepAlives: true,
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return p.dialTarget(ctx, ip.String(), port)
+				},
+			}
+			defer pinnedTr.CloseIdleConnections()
+			rt = pinnedTr
 		}
 	}
 
-	resp, err := p.transport.RoundTrip(outReq)
+	resp, err := rt.RoundTrip(outReq)
 	if err != nil {
 		http.Error(w, "upstream request failed: "+err.Error(), http.StatusBadGateway)
 		return

@@ -31,17 +31,6 @@ type taskAgentBundle struct {
 	pl             *agent.Planner
 	wk             *agent.Worker
 	main           *agent.MainAgent
-	// scopeProxy is this task's per-task egress allowlist proxy (P3b), non-nil only
-	// when egress scope enforcement is on. Closed when the bundle is evicted.
-	scopeProxy *sandbox.AllowlistProxy
-}
-
-// close releases per-task runtime resources held by the bundle (currently the egress
-// scope proxy). Safe to call on a nil-field bundle.
-func (b *taskAgentBundle) close() {
-	if b != nil && b.scopeProxy != nil {
-		_ = b.scopeProxy.Close()
-	}
 }
 
 type llmAuditProfile struct {
@@ -558,27 +547,43 @@ func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 	return true
 }
 
+// invalidateTaskAgents drops all cached agent bundles so they rebuild (e.g. after an LLM
+// config change). It deliberately does NOT touch taskProxies: a per-task egress proxy
+// outlives bundle rebuilds (its gate is live, so it keeps enforcing current rules), so an
+// unrelated rebuild never tears down a running task's egress. Proxies are closed only
+// when the task is forgotten (forgetTaskAgents) or enforcement is toggled (resetTaskProxies).
 func (s *Server) invalidateTaskAgents() {
 	s.taskAgentMu.Lock()
-	old := s.taskAgents
 	s.taskAgents = map[string]*taskAgentBundle{}
 	s.taskAgentMu.Unlock()
-	// Release each evicted bundle's egress scope proxy (outside the lock). Without this,
-	// a rebuild-all would orphan every per-task proxy's listener and goroutine.
-	for _, b := range old {
-		b.close()
+}
+
+// resetTaskProxies closes and clears every per-task egress proxy. Called when the egress
+// enforcement setting is toggled, so the next run rebuilds under the new state.
+func (s *Server) resetTaskProxies() {
+	s.taskAgentMu.Lock()
+	old := s.taskProxies
+	s.taskProxies = map[string]*sandbox.AllowlistProxy{}
+	s.taskAgentMu.Unlock()
+	for _, sp := range old {
+		if sp != nil {
+			_ = sp.Close()
+		}
 	}
 }
 
-// forgetTaskAgents removes a task's cached agent bundle and releases its runtime
-// resources (the egress scope proxy, if any). It is the single eviction path, so a
-// per-task proxy can never be orphaned when a task is deleted or archived.
+// forgetTaskAgents removes a task's cached bundle AND closes its egress proxy. It is the
+// single per-task eviction path, so a proxy is never orphaned when a task is deleted or
+// archived (StopTask has already stopped the task's runs, so no in-flight egress is cut).
 func (s *Server) forgetTaskAgents(id string) {
 	s.taskAgentMu.Lock()
-	b := s.taskAgents[id]
 	delete(s.taskAgents, id)
+	sp := s.taskProxies[id]
+	delete(s.taskProxies, id)
 	s.taskAgentMu.Unlock()
-	b.close()
+	if sp != nil {
+		_ = sp.Close()
+	}
 }
 
 func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
@@ -637,18 +642,29 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	// prompt/graph layer). On any setup failure we fall back to the direct recording
 	// proxy already wired above — enforcement is opt-in and must never break egress.
 	if s.m.EgressScopeEnforced() {
-		sp, purl := s.buildTaskScopeProxy(t)
+		// Reuse the task's existing proxy across bundle rebuilds; build one on first use.
+		// (agentsForTask already holds taskAgentMu, which also guards taskProxies.)
+		if s.taskProxies == nil {
+			s.taskProxies = map[string]*sandbox.AllowlistProxy{}
+		}
+		sp := s.taskProxies[t.ID]
+		if sp == nil {
+			if built, _ := s.buildTaskScopeProxy(t); built != nil {
+				sp = built
+				s.taskProxies[t.ID] = sp
+			}
+		}
 		if sp != nil {
-			bundle.scopeProxy = sp
+			purl := sp.ProxyURL()
 			wk.SetProxy(purl, s.m.ProxyCACert())
 			pl.SetProxy(purl, s.m.ProxyCACert())
 			main.SetProxy(purl, s.m.ProxyCACert())
 		} else {
-			// Enforcement is ON but no scope proxy could even start (e.g. no loopback
-			// port): fail CLOSED, never fall through to the direct recording proxy
-			// (unrestricted egress). Point the agents at a dead loopback address so every
-			// egress attempt is refused, and DO NOT cache the bundle so the next call
-			// retries once the cause clears.
+			// Enforcement is ON but no scope proxy could start (e.g. no loopback port, or a
+			// configured upstream that can't be chained): fail CLOSED, never fall through to
+			// the direct recording proxy (unrestricted egress). Point the agents at a dead
+			// loopback so every egress attempt is refused, and DO NOT cache the bundle so the
+			// next call retries once the cause clears.
 			log.Printf("[egress-scope] task %s: enforcement on but proxy unavailable — failing closed (dead egress)", t.ID)
 			wk.SetProxy(deadEgressProxyURL, s.m.ProxyCACert())
 			pl.SetProxy(deadEgressProxyURL, s.m.ProxyCACert())
@@ -743,12 +759,16 @@ func (s *Server) taskScopeGate(t *Task) sandbox.ScopeGate {
 
 func (s *Server) buildTaskScopeProxy(t *Task) (*sandbox.AllowlistProxy, string) {
 	proxy := sandbox.NewAllowlistProxy(s.taskScopeGate(t))
-	// Chain to the recording proxy (may be "" when capture is off → standalone, still
-	// enforcing, just not recording). A non-http upstream (e.g. a socks5 global proxy) is
-	// rejected by SetUpstreamProxy; degrade to standalone (enforcement preserved, chaining
-	// skipped) rather than failing closed, since scope is still fully enforced directly.
-	if err := proxy.SetUpstreamProxy(s.m.ProxyAddr()); err != nil {
-		log.Printf("[egress-scope] task %s: upstream chaining unavailable (%v) — enforcing standalone", t.ID, err)
+	upstream := s.m.ProxyAddr()
+	// Chain to the recording proxy. An empty upstream (capture off, no global proxy) means
+	// no upstream is configured → run standalone (enforce directly, no recording).
+	// But if an upstream IS configured and cannot be chained (e.g. a socks5/https global
+	// proxy — unsupported by the http-only chain), fail CLOSED rather than bypass it:
+	// running standalone would leak the real source IP past a configured egress proxy and
+	// skip recording. SetUpstreamProxy("") never errors.
+	if err := proxy.SetUpstreamProxy(upstream); err != nil {
+		log.Printf("[egress-scope] task %s: configured upstream %s cannot be chained (%v) — failing closed", t.ID, redactProxyURL(upstream), err)
+		return nil, ""
 	}
 	expID := t.ExpID
 	pg := s.m.pg

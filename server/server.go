@@ -31,6 +31,7 @@ import (
 	"github.com/malayamanas/PurpleSpider-global/llmrec"
 	"github.com/malayamanas/PurpleSpider-global/notify"
 	"github.com/malayamanas/PurpleSpider-global/report"
+	"github.com/malayamanas/PurpleSpider-global/sandbox"
 	"github.com/malayamanas/PurpleSpider-global/traffic"
 )
 
@@ -194,6 +195,12 @@ type Server struct {
 	// the persisted current profile at every new LLM call.
 	taskAgentMu sync.Mutex
 	taskAgents  map[string]*taskAgentBundle
+	// taskProxies holds each task's egress scope proxy (P3b), keyed by task id and
+	// guarded by taskAgentMu. A proxy's lifetime is the TASK's, not the agent bundle's:
+	// it is reused across bundle rebuilds (its gate is live, so rules stay current) and
+	// closed only when the task is forgotten — so an unrelated agent rebuild never tears
+	// down a running task's egress. Empty when enforcement is off.
+	taskProxies map[string]*sandbox.AllowlistProxy
 
 	// Cold task archives run through one persistent FIFO worker. The buffered wake
 	// channel coalesces enqueue bursts; the database remains the source of truth.
@@ -235,7 +242,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
-		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1)}
+		taskAgents: map[string]*taskAgentBundle{}, taskProxies: map[string]*sandbox.AllowlistProxy{}, archiveWake: make(chan struct{}, 1)}
 	// First-run protection: cache the password hash and, while none is set, issue
 	// the console setup token (or apply PurpleSpider_ADMIN_PASSWORD) before any request.
 	s.bootstrapAuth()
@@ -3657,12 +3664,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		// The per-task egress wiring is baked when the agent bundle is built, so evict all
-		// cached bundles now (closing their scope proxies) so the next run rebuilds with
-		// the new setting. Done directly rather than relying on the `changed`→applyLLM path,
-		// which only rebuilds when the LLM is configured — a security toggle must not depend
-		// on that.
+		// The per-task egress wiring is applied when the agent bundle is built, so evict
+		// all cached bundles AND close+clear the per-task proxies now, so the next run
+		// rebuilds under the new setting. Done directly rather than relying on the
+		// `changed`→applyLLM path, which only rebuilds when the LLM is configured — a
+		// security toggle must not depend on that.
 		s.invalidateTaskAgents()
+		s.resetTaskProxies()
 	}
 	if req.GlobalProxy != nil {
 		// Validation failure (bad scheme/host) is a client error, not a 500.
