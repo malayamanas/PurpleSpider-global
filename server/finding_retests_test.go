@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	"github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/intercept"
 	"github.com/Autumn-27/norma/llm"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	"github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/intercept"
 )
 
 type retestProvider struct {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/config"
+	"github.com/malayamanas/PurpleSpider-global/config"
 )
 
 // TestErrCatalogFormatVerbsMatch pins that translated API error templates keep the

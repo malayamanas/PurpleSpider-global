@@ -3,7 +3,7 @@ package server
 import (
 	"sync"
 
-	"github.com/Autumn-27/PurpleSpider/db"
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 // Broadcaster is a per-task in-process pub/sub for live activity events. The

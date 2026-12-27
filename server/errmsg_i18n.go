@@ -1,6 +1,6 @@
 package server
 
-import "github.com/Autumn-27/PurpleSpider/config"
+import "github.com/malayamanas/PurpleSpider-global/config"
 
 // Catalog of user-facing backend messages translated into the active output
 // language. writeErr response text and some writeJSON error fields are English

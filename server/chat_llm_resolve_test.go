@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/db"
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 // TestChatUnavailableReasonDistinguishesStates pins the operator-facing message

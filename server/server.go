@@ -20,18 +20,18 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	"github.com/Autumn-27/PurpleSpider/config"
-	"github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/intercept"
-	"github.com/Autumn-27/PurpleSpider/llmpool"
-	"github.com/Autumn-27/PurpleSpider/llmrec"
-	"github.com/Autumn-27/PurpleSpider/notify"
-	"github.com/Autumn-27/PurpleSpider/report"
-	"github.com/Autumn-27/PurpleSpider/traffic"
 	"github.com/Autumn-27/norma/llm"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	"github.com/malayamanas/PurpleSpider-global/config"
+	"github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/intercept"
+	"github.com/malayamanas/PurpleSpider-global/llmpool"
+	"github.com/malayamanas/PurpleSpider-global/llmrec"
+	"github.com/malayamanas/PurpleSpider-global/notify"
+	"github.com/malayamanas/PurpleSpider-global/report"
+	"github.com/malayamanas/PurpleSpider-global/traffic"
 )
 
 // BuildVersion is the backend application version, injected from cmd/PurpleSpider at

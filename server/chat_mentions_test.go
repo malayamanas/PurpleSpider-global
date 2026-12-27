@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	"github.com/Autumn-27/PurpleSpider/db"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 func TestChatMentionParsing(t *testing.T) {

@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/intercept"
 	"github.com/Autumn-27/norma/hook"
+	"github.com/malayamanas/PurpleSpider-global/intercept"
 )
 
 // AuditEntry records one gated tool call.

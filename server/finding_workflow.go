@@ -8,10 +8,10 @@ import (
 	"log"
 	"strconv"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	"github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/traffic"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	"github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/traffic"
 )
 
 // 현지화 보존 판정(PurpleSpider-global): 이 파일의 중국어 문자열은 전부 에이전트(두뇌) 입력이고

@@ -4,7 +4,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/db"
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 func rule(kind, pattern, action string) db.AssetInterceptRule {
@@ -144,10 +144,10 @@ func TestScopeGateURLBlockEncodingNormalized(t *testing.T) {
 	block := []db.AssetInterceptRule{rule("fuzzy_url", "/admin", "")}
 	g := NewScopeGate(block, nil)
 	obfuscated := []string{
-		"http://app.example/%61dmin",          // percent-encoded 'a'
-		"http://app.example/public/../admin",  // dot segment
-		"http://app.example//admin",           // duplicate slash
-		"http://user:pw@app.example/admin#x",  // userinfo + fragment
+		"http://app.example/%61dmin",         // percent-encoded 'a'
+		"http://app.example/public/../admin", // dot segment
+		"http://app.example//admin",          // duplicate slash
+		"http://user:pw@app.example/admin#x", // userinfo + fragment
 	}
 	for _, raw := range obfuscated {
 		if d := g.Check("app.example", 80, raw); d.Allowed {
@@ -227,10 +227,10 @@ func TestScopeGateURLBlockCanonicalPathEncoding(t *testing.T) {
 	// /./ dot segment — both sides reduced to one canonical form.
 	g := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/api%2Fadmin", "")}, nil)
 	for _, raw := range []string{
-		"http://app.example/api%2fadmin",   // lowercase hex
-		"http://app.example/api%2Fadmin",   // exact
-		"http://app.example/%61pi%2Fadmin", // %61 = 'a'
-		"http://app.example/./api%2Fadmin", // dot segment
+		"http://app.example/api%2fadmin",    // lowercase hex
+		"http://app.example/api%2Fadmin",    // exact
+		"http://app.example/%61pi%2Fadmin",  // %61 = 'a'
+		"http://app.example/./api%2Fadmin",  // dot segment
 		"http://app.example:80/api%2fadmin", // explicit default port, as handleHTTP pins
 	} {
 		if d := g.Check("app.example", 80, raw); d.Allowed {

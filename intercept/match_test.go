@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/db"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver used below
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 // closedDB returns a *db.DB whose connection is already closed, so any query

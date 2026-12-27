@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/Autumn-27/PurpleSpider/config"
+	"github.com/malayamanas/PurpleSpider-global/config"
 )
 
 // assertEnglishMessage fails when msg is empty or still carries Hangul or a CJK

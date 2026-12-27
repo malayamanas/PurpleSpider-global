@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/notify"
+	"github.com/malayamanas/PurpleSpider-global/notify"
 )
 
 var (

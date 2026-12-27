@@ -1,4 +1,4 @@
-module github.com/Autumn-27/PurpleSpider
+module github.com/malayamanas/PurpleSpider-global
 
 go 1.26.3
 

@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/config"
+	"github.com/malayamanas/PurpleSpider-global/config"
 )
 
 // TestOutputLanguageCacheFollowsSettings pins that the cached output language
