@@ -731,14 +731,28 @@ func (d *DB) SetFindingStatus(id int64, status string) (int64, error) {
 }
 
 // SetFindingPoCByNodeID attaches a self-contained executable PoC to the finding whose
-// node_id matches (report_finding returns that node id), and lifts an unverified finding
-// to "validated" — a PoC exists but has not yet been reproduced. It never downgrades a
-// finding already "proven" (a reproduced replay outranks a later PoC edit). An empty poc
-// clears the field and leaves validation untouched. Returns rows affected (0 = no row).
+// node_id matches (report_finding returns that node id) and reconciles the validation
+// axis with the new PoC:
+//   - an unverified finding with a non-empty PoC is lifted to "validated" (a PoC now
+//     exists but has not yet been reproduced);
+//   - a "proven" finding whose PoC TEXT actually changes is reset — the prior proof was
+//     for the old PoC, and the new one has not been replayed. It drops to "validated"
+//     (new non-empty PoC) or "unverified" (PoC cleared), clearing validated_at and the
+//     stale replay_evidence. An unchanged PoC never disturbs a proven finding.
+//
+// All CASE right-hand sides read the row's pre-update values, so the comparison to the
+// old poc is correct even though poc is set in the same statement. Returns rows affected.
 func (d *DB) SetFindingPoCByNodeID(ctx context.Context, nodeID int64, poc string) (int64, error) {
-	res, err := d.ExecContext(ctx, `UPDATE findings SET poc=$2,
-		validation=CASE WHEN $2<>'' AND validation=$3 THEN $4 ELSE validation END
-		WHERE node_id=$1`, nodeID, poc, ValidationUnverified, ValidationValidated)
+	res, err := d.ExecContext(ctx, `UPDATE findings SET
+		validation = CASE
+			WHEN $2 <> poc AND validation = 'proven' AND $2 <> '' THEN 'validated'
+			WHEN $2 <> poc AND validation = 'proven' AND $2 =  '' THEN 'unverified'
+			WHEN $2 <> '' AND validation = 'unverified'            THEN 'validated'
+			ELSE validation END,
+		validated_at    = CASE WHEN $2 <> poc AND validation = 'proven' THEN NULL ELSE validated_at END,
+		replay_evidence = CASE WHEN $2 <> poc AND validation = 'proven' THEN ''   ELSE replay_evidence END,
+		poc = $2
+		WHERE node_id = $1`, nodeID, poc)
 	if err != nil {
 		return 0, err
 	}

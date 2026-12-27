@@ -15,7 +15,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | ID | Initiative | Status | Branch / PR |
 |----|------------|--------|-------------|
 | P3 | Per-run sandbox + egress control | ◐ P3a egress allowlist proxy ☑ MERGED (PR #3, 7 security rounds); P3b container isolation + wiring remaining | [PR #3](https://github.com/malayamanas/PurpleSpider-global/pull/3) merged → `main` `07e17f6` |
-| P0 | Finding validation & "Proven" status | ☑ core (schema + validated/proven axis + PoC emit + overclaim warn + badge) on `feat/p0-finding-validation`; replay via existing retest engine | `feat/p0-finding-validation` |
+| P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
 | P4 | "Copy for Agent" remediation hand-off | ☐ | — |
 | P1 | Grey-box source-code ingestion | ☐ | — |
 | P2 | Per-role test users → authZ matrix | ☐ | — |

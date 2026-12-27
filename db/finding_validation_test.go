@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -21,6 +23,49 @@ func validationTestDB(t *testing.T) (*DB, *ExplorationStore, func()) {
 	}
 	cleanup := func() { _ = d.DeleteTask(tk.ID); d.Close() }
 	return d, d.Exploration(tk.ExplorationID), cleanup
+}
+
+// A findings row archived before the P0 columns existed must restore cleanly: the
+// NOT NULL validation/poc/replay_evidence columns are backfilled with their defaults,
+// so json_populate_recordset does not write NULL into them. Pure function, no DB.
+func TestNormalizeArchivedFindingVersionsBackfillsP0Columns(t *testing.T) {
+	legacy := json.RawMessage(`[{"id":1,"severity":"high","summary":"old archive"}]`)
+	out, err := normalizeArchivedFindingVersions(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(out, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("want 1 row, got %d", len(rows))
+	}
+	r := rows[0]
+	if r["validation"] != "unverified" {
+		t.Errorf("validation backfill = %v, want unverified", r["validation"])
+	}
+	if r["poc"] != "" {
+		t.Errorf("poc backfill = %v, want empty", r["poc"])
+	}
+	if r["replay_evidence"] != "" {
+		t.Errorf("replay_evidence backfill = %v, want empty", r["replay_evidence"])
+	}
+	// The pre-existing version backfill must still apply.
+	if r["evidence_version"] != float64(0) {
+		t.Errorf("evidence_version backfill = %v, want 0", r["evidence_version"])
+	}
+	// A row that already carries a proven validation must be left intact.
+	proven := json.RawMessage(`[{"id":2,"validation":"proven","poc":"x","replay_evidence":"y","evidence_version":3}]`)
+	out2, err := normalizeArchivedFindingVersions(proven)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows2 []map[string]any
+	_ = json.Unmarshal(out2, &rows2)
+	if rows2[0]["validation"] != "proven" || rows2[0]["poc"] != "x" {
+		t.Errorf("existing values clobbered: %+v", rows2[0])
+	}
 }
 
 func TestValidFindingValidation(t *testing.T) {
@@ -85,15 +130,28 @@ func TestSetFindingPoCByNodeID(t *testing.T) {
 		t.Fatalf("after PoC: v=%q ok=%v err=%v", v, ok, err)
 	}
 
-	// Prove it, then a later PoC edit must NOT drop it back to validated.
+	// Prove it. Re-writing the SAME PoC text must NOT disturb a proven finding.
 	if _, err := d.MarkFindingProven(ctx, rec.FindingID, "captured req/resp"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.SetFindingPoCByNodeID(ctx, rec.NodeID, "refined poc"); err != nil {
+	if _, err := d.SetFindingPoCByNodeID(ctx, rec.NodeID, "alert(1) reflected"); err != nil {
 		t.Fatal(err)
 	}
-	if v, _, _ := d.FindingValidationByNodeID(rec.NodeID); v != ValidationProven {
-		t.Fatalf("PoC edit downgraded a proven finding to %q", v)
+	if f, _ := d.GetFinding(rec.FindingID); f.Validation != ValidationProven || f.ValidatedAt == nil || f.ReplayEvidence == "" {
+		t.Fatalf("unchanged PoC must not disturb proven: %+v", f)
+	}
+
+	// Changing the PoC text invalidates the prior proof: reset to validated and clear
+	// the now-stale validated_at + replay_evidence (the new PoC has not been replayed).
+	if _, err := d.SetFindingPoCByNodeID(ctx, rec.NodeID, "refined poc, not yet replayed"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := d.GetFinding(rec.FindingID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Validation != ValidationValidated || f.ValidatedAt != nil || f.ReplayEvidence != "" {
+		t.Fatalf("changed PoC should reset proven→validated and clear stale proof: %+v", f)
 	}
 
 	// Unknown node → not found, no error.
@@ -141,19 +199,21 @@ func TestRetestReproducedMarksProven(t *testing.T) {
 	for _, tc := range []struct {
 		verdict   string
 		terminal  string
+		poc       string
 		wantValid string
 	}{
-		{"reproduced", "completed", ValidationProven},
-		{"reproduced", "failed", ValidationUnverified},
-		{"fixed", "completed", ValidationUnverified},
-		{"inconclusive", "completed", ValidationUnverified},
+		{"reproduced", "completed", "curl ... -> internal", ValidationProven},
+		{"reproduced", "completed", "", ValidationUnverified}, // reproduced but no PoC artifact: not proven
+		{"reproduced", "failed", "curl ...", ValidationValidated},
+		{"fixed", "completed", "curl ...", ValidationValidated},
+		{"inconclusive", "completed", "curl ...", ValidationValidated},
 	} {
-		t.Run(tc.verdict+"/"+tc.terminal, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/%s/poc=%v", tc.verdict, tc.terminal, tc.poc != ""), func(t *testing.T) {
 			d, es, cleanup := validationTestDB(t)
 			defer cleanup()
 			ctx := context.Background()
 
-			rec, err := es.RecordFinding(ctx, RecordFindingInput{Worker: "w", VulnClass: "SSRF", Severity: "high", Summary: "s"})
+			rec, err := es.RecordFinding(ctx, RecordFindingInput{Worker: "w", VulnClass: "SSRF", Severity: "high", Summary: "s", PoC: tc.poc})
 			if err != nil {
 				t.Fatal(err)
 			}

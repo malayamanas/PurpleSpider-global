@@ -228,8 +228,12 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	}
 	defer tx.Rollback()
 	// Lock the finding before the retest, matching creation and cascading deletion.
+	// hasPoC gates promotion to "proven": the trust axis requires a concrete executable
+	// PoC artifact, so a model-attested "reproduced" verdict cannot mint proven on a
+	// finding that carries no PoC at all (see FinishFindingRetest promotion below).
 	var findingID int64
-	err = tx.QueryRow(`SELECT f.id FROM findings f WHERE f.id=(SELECT finding_id FROM finding_retests WHERE id=$1) FOR UPDATE OF f`, id).Scan(&findingID)
+	var hasPoC bool
+	err = tx.QueryRow(`SELECT f.id, f.poc<>'' FROM findings f WHERE f.id=(SELECT finding_id FROM finding_retests WHERE id=$1) FOR UPDATE OF f`, id).Scan(&findingID, &hasPoC)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // Finding/retest already deleted.
 	}
@@ -261,11 +265,13 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 			return err
 		}
 	}
-	if finalStatus == "completed" && verdict == "reproduced" {
-		// A reproduced replay is exactly the plan's "proven" signal: a PoC ran against
-		// the target and the vulnerability reproduced. Lift the finding to proven and
-		// carry the retest's own conclusion+evidence as the captured replay evidence.
-		// This leaves the triage Status untouched — proven is an orthogonal trust axis.
+	if finalStatus == "completed" && verdict == "reproduced" && hasPoC {
+		// A reproduced replay of a finding that carries a PoC is the plan's "proven"
+		// signal: a concrete PoC ran against the target and the vulnerability reproduced.
+		// Lift the finding to proven and carry the retest's own conclusion+evidence as the
+		// captured replay evidence. This leaves the triage Status untouched — proven is an
+		// orthogonal trust axis. A reproduced verdict WITHOUT a PoC does not reach proven:
+		// proven requires an executable artifact, not only a model-written verdict.
 		if _, err := markFindingProvenTx(context.Background(), tx, findingID, retestReplayEvidence(retestSummary, retestEvidence)); err != nil {
 			return err
 		}

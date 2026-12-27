@@ -80,6 +80,18 @@ func normalizeArchivedFindingVersions(raw json.RawMessage) (json.RawMessage, err
 				row[key] = 0
 			}
 		}
+		// P0 added NOT NULL findings columns (validation/poc/replay_evidence). json_populate_recordset
+		// writes NULL for keys absent from an older archive, which the NOT NULL constraints reject — so
+		// backfill the column defaults here, exactly as the version columns above. validated_at is
+		// nullable, so it needs no backfill.
+		if row["validation"] == nil {
+			row["validation"] = "unverified"
+		}
+		for _, key := range []string{"poc", "replay_evidence"} {
+			if row[key] == nil {
+				row[key] = ""
+			}
+		}
 	}
 	return json.Marshal(rows)
 }
