@@ -13,7 +13,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 
 | ID | Initiative | Status | Branch / PR |
 |----|------------|--------|-------------|
-| P3 | Per-run sandbox + egress control | ◐ egress allowlist proxy done; container isolation remaining | `feat/p3-egress-allowlist-proxy` |
+| P3 | Per-run sandbox + egress control | ◐ egress allowlist proxy done (PR #3); container isolation remaining | `feat/p3-egress-allowlist-proxy` → [PR #3](https://github.com/malayamanas/PurpleSpider-global/pull/3) |
 | P0 | Finding validation & "Proven" status | ☐ | — |
 | P4 | "Copy for Agent" remediation hand-off | ☐ | — |
 | P1 | Grey-box source-code ingestion | ☐ | — |
