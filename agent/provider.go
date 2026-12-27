@@ -250,6 +250,25 @@ func (c Config) Provider() string {
 	return "anthropic"
 }
 
+// noAPIKeyPlaceholder is sent as the credential to an open self-hosted endpoint
+// that needs no auth. It is deliberately NOT a real key: the norma SDK reads
+// OPENAI_API_KEY / ANTHROPIC_API_KEY from the environment whenever the key is
+// empty, and would otherwise send the backend's real cloud credentials to the
+// custom endpoint. A non-empty placeholder stops that env fallback.
+const noAPIKeyPlaceholder = "no-key"
+
+// providerAPIKey resolves the credential handed to the SDK. For an open
+// self-hosted endpoint (empty key + custom BaseURL) it returns the placeholder
+// so no real environment key can leak to that host. Otherwise it returns the
+// configured key unchanged (an empty key with no BaseURL keeps the SDK's own
+// env resolution against the provider's official API host, which is intended).
+func (c Config) providerAPIKey() string {
+	if c.APIKey == "" && c.BaseURL != "" {
+		return noAPIKeyPlaceholder
+	}
+	return c.APIKey
+}
+
 // NeedsAPIKey reports whether this config is still missing a required credential.
 // A cloud endpoint (no custom BaseURL, so requests go to the provider's own API
 // host) needs an API key. A self-hosted or gateway endpoint reached through an
@@ -270,7 +289,7 @@ func (c Config) NewProvider() (llm.Provider, error) {
 	lc := llm.Config{
 		Format:     c.Format,
 		BaseURL:    c.BaseURL,
-		APIKey:     c.APIKey,
+		APIKey:     c.providerAPIKey(),
 		Model:      c.Model,
 		HTTPClient: client,
 	}

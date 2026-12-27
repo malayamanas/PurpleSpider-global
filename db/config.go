@@ -6,8 +6,41 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 )
+
+// llmBaseHostChanged reports whether an LLM profile's endpoint host moved. Used
+// when a profile is updated without a new key: a stored key must not be carried
+// onto a different host, where it would be sent as a credential to a possibly
+// untrusted endpoint. Compares hosts when both URLs parse; otherwise (e.g. a
+// move between an empty cloud base and a custom URL) falls back to a full
+// compare so any change is treated as a host change and clears the key.
+func llmBaseHostChanged(oldURL, newURL string) bool {
+	o := strings.TrimRight(strings.TrimSpace(oldURL), "/")
+	n := strings.TrimRight(strings.TrimSpace(newURL), "/")
+	if o == n {
+		return false
+	}
+	oh, ok1 := llmURLHost(o)
+	nh, ok2 := llmURLHost(n)
+	if ok1 && ok2 {
+		return !strings.EqualFold(oh, nh)
+	}
+	return true
+}
+
+func llmURLHost(s string) (string, bool) {
+	if s == "" {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return "", false
+	}
+	return u.Host, true
+}
 
 // ---------- LLM profiles ----------
 
@@ -172,9 +205,21 @@ VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$5,NULLIF($6,''),NULLIF($7,''),$8,$9,$
 		return id, err
 	}
 	if p.APIKey == "" {
+		// Blank key on update = "keep the stored key" — but only while the endpoint
+		// stays the same host. If the base URL's host changed, drop the stored key
+		// so it is never sent as a credential to the new (possibly untrusted) host;
+		// the profile becomes keyless until a key is re-entered.
+		var oldBase sql.NullString
+		_ = d.QueryRow(`SELECT base_url FROM llm_profiles WHERE id=$1`, p.ID).Scan(&oldBase)
 		_, err := d.Exec(`UPDATE llm_profiles SET name=$1,format=$2,base_url=NULLIF($3,''),proxy=NULLIF($4,''),model=$5,rate_per_second=$6,rate_per_minute=$7,context_window_k=$8,reasoning_effort=$9,priority=$10,pool_exclude=$11,thinking_type=$12,streaming=$13,max_tokens=$14,max_tokens_field=$15,session_header_key=$16,retry_connect_attempts=$17,retry_connect_interval_ms=$18,retry_empty_attempts=$19,retry_empty_interval_ms=$20,retry_stream_attempts=$21,retry_stream_interval_ms=$22 WHERE id=$23`,
 			p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
 			r.Connect.Attempts, r.Connect.IntervalMS, r.Empty.Attempts, r.Empty.IntervalMS, r.Stream.Attempts, r.Stream.IntervalMS, p.ID)
+		if err != nil {
+			return p.ID, err
+		}
+		if llmBaseHostChanged(oldBase.String, p.BaseURL) {
+			_, err = d.Exec(`UPDATE llm_profiles SET api_key=NULL,api_key_hint='' WHERE id=$1`, p.ID)
+		}
 		return p.ID, err
 	}
 	_, err := d.Exec(`UPDATE llm_profiles SET name=$1,format=$2,base_url=NULLIF($3,''),proxy=NULLIF($4,''),model=$5,api_key=$6,api_key_hint=$7,rate_per_second=$8,rate_per_minute=$9,context_window_k=$10,reasoning_effort=$11,priority=$12,pool_exclude=$13,thinking_type=$14,streaming=$15,max_tokens=$16,max_tokens_field=$17,session_header_key=$18,retry_connect_attempts=$19,retry_connect_interval_ms=$20,retry_empty_attempts=$21,retry_empty_interval_ms=$22,retry_stream_attempts=$23,retry_stream_interval_ms=$24 WHERE id=$25`,
