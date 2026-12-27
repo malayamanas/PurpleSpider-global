@@ -15,13 +15,16 @@ import (
 // that must drop a stored key on a keyless update: the key would otherwise be
 // sent as a credential to the new target. It compares the full origin — scheme,
 // hostname and effective port — so a different host/port and an https→http
-// downgrade (same host, now cleartext) both count. When either URL does not
-// parse (e.g. a move between an empty cloud base and a custom URL) it falls back
-// to a full-string compare. On a non-TLS endpoint a changed proxy also counts,
-// since the key would travel in cleartext through a different intermediary.
-func llmEndpointChanged(oldURL, newURL, oldProxy, newProxy string) bool {
-	o := llmParseOrigin(oldURL)
-	n := llmParseOrigin(newURL)
+// downgrade (same host, now cleartext) both count. An empty base URL is resolved
+// to the format's default cloud origin first, so switching provider family
+// (e.g. anthropic→openai with no base URL) also counts — otherwise the old
+// key would be sent to the new provider's API host. When an origin can't be
+// resolved it falls back to a full-string compare. On a non-TLS endpoint a
+// changed proxy also counts, since the key would travel in cleartext through a
+// different intermediary.
+func llmEndpointChanged(oldURL, newURL, oldProxy, newProxy, oldFormat, newFormat string) bool {
+	o := llmResolveOrigin(oldURL, oldFormat)
+	n := llmResolveOrigin(newURL, newFormat)
 	if o.ok && n.ok {
 		if o.scheme != n.scheme || o.host != n.host || o.port != n.port {
 			return true
@@ -33,6 +36,24 @@ func llmEndpointChanged(oldURL, newURL, oldProxy, newProxy string) bool {
 		return true
 	}
 	return false
+}
+
+// llmResolveOrigin returns the origin a profile's requests actually reach: the
+// parsed base URL when one is set, otherwise the format's default cloud API
+// origin (so a cloud profile is compared by its real provider host, not an empty
+// string that would hide a provider-family switch).
+func llmResolveOrigin(baseURL, format string) llmOrigin {
+	if strings.TrimSpace(baseURL) != "" {
+		return llmParseOrigin(baseURL)
+	}
+	switch strings.TrimSpace(format) {
+	case "anthropic":
+		return llmOrigin{scheme: "https", host: "api.anthropic.com", port: "443", ok: true}
+	case "openai", "openai-responses":
+		return llmOrigin{scheme: "https", host: "api.openai.com", port: "443", ok: true}
+	default:
+		return llmOrigin{}
+	}
 }
 
 type llmOrigin struct {
@@ -236,12 +257,12 @@ VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$5,NULLIF($6,''),NULLIF($7,''),$8,$9,$
 			return p.ID, err
 		}
 		defer tx.Rollback()
-		var oldBase, oldProxy sql.NullString
-		if err := tx.QueryRow(`SELECT base_url, proxy FROM llm_profiles WHERE id=$1 FOR UPDATE`, p.ID).
-			Scan(&oldBase, &oldProxy); err != nil && err != sql.ErrNoRows {
+		var oldBase, oldProxy, oldFormat sql.NullString
+		if err := tx.QueryRow(`SELECT base_url, proxy, format FROM llm_profiles WHERE id=$1 FOR UPDATE`, p.ID).
+			Scan(&oldBase, &oldProxy, &oldFormat); err != nil && err != sql.ErrNoRows {
 			return p.ID, err
 		}
-		clear := llmEndpointChanged(oldBase.String, p.BaseURL, oldProxy.String, p.Proxy)
+		clear := llmEndpointChanged(oldBase.String, p.BaseURL, oldProxy.String, p.Proxy, oldFormat.String, p.Format)
 		if _, err := tx.Exec(`UPDATE llm_profiles SET name=$1,format=$2,base_url=NULLIF($3,''),proxy=NULLIF($4,''),model=$5,rate_per_second=$6,rate_per_minute=$7,context_window_k=$8,reasoning_effort=$9,priority=$10,pool_exclude=$11,thinking_type=$12,streaming=$13,max_tokens=$14,max_tokens_field=$15,session_header_key=$16,retry_connect_attempts=$17,retry_connect_interval_ms=$18,retry_empty_attempts=$19,retry_empty_interval_ms=$20,retry_stream_attempts=$21,retry_stream_interval_ms=$22,api_key=CASE WHEN $23 THEN NULL ELSE api_key END,api_key_hint=CASE WHEN $23 THEN '' ELSE api_key_hint END WHERE id=$24`,
 			p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
 			r.Connect.Attempts, r.Connect.IntervalMS, r.Empty.Attempts, r.Empty.IntervalMS, r.Stream.Attempts, r.Stream.IntervalMS, clear, p.ID); err != nil {
