@@ -25,6 +25,10 @@ func TestLLMEndpointChanged(t *testing.T) {
 		{"both empty cloud, same family", "", "", "", "", "openai", "openai", false},
 		{"cloud family switch anthropic->openai", "", "", "", "", "anthropic", "openai", true},
 		{"cloud openai->openai-responses same host", "", "", "", "", "openai", "openai-responses", false},
+		{"slash base, family switch clears", "", "/", "", "", "anthropic", "openai", true},
+		{"slash to slash, same family", "/", "/", "", "", "openai", "openai", false},
+		{"slash to slash, family switch clears", "/", "/", "", "", "anthropic", "openai", true},
+		{"empty to slash, same family", "", "/", "", "", "openai", "openai", false},
 		{"proxy change on http endpoint", "http://h:8000/v1", "http://h:8000/v1", "", "http://p:3128", "openai", "openai", true},
 		{"proxy change on https endpoint ignored", "https://h/v1", "https://h/v1", "", "http://p:3128", "openai", "openai", false},
 	}

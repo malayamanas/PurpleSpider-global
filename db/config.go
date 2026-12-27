@@ -29,7 +29,10 @@ func llmEndpointChanged(oldURL, newURL, oldProxy, newProxy, oldFormat, newFormat
 		if o.scheme != n.scheme || o.host != n.host || o.port != n.port {
 			return true
 		}
-	} else if strings.TrimRight(strings.TrimSpace(oldURL), "/") != strings.TrimRight(strings.TrimSpace(newURL), "/") {
+	} else if !strings.EqualFold(strings.TrimSpace(oldFormat), strings.TrimSpace(newFormat)) ||
+		llmNormBase(oldURL) != llmNormBase(newURL) {
+		// Fail closed: with no concrete origin to compare, any format or raw-URL
+		// change clears the key rather than risk keeping it across endpoints.
 		return true
 	}
 	if n.ok && n.scheme != "https" && strings.TrimSpace(oldProxy) != strings.TrimSpace(newProxy) {
@@ -38,12 +41,19 @@ func llmEndpointChanged(oldURL, newURL, oldProxy, newProxy, oldFormat, newFormat
 	return false
 }
 
+// llmNormBase normalizes a base URL exactly as agent.ConfigFrom does at runtime,
+// so a stored "/" or trailing slash resolves to the same endpoint the engine
+// actually uses (avoiding a parser/validator differential).
+func llmNormBase(s string) string {
+	return strings.TrimRight(strings.TrimSpace(s), "/")
+}
+
 // llmResolveOrigin returns the origin a profile's requests actually reach: the
 // parsed base URL when one is set, otherwise the format's default cloud API
 // origin (so a cloud profile is compared by its real provider host, not an empty
 // string that would hide a provider-family switch).
 func llmResolveOrigin(baseURL, format string) llmOrigin {
-	if strings.TrimSpace(baseURL) != "" {
+	if llmNormBase(baseURL) != "" {
 		return llmParseOrigin(baseURL)
 	}
 	switch strings.TrimSpace(format) {
@@ -232,6 +242,11 @@ ORDER BY is_default DESC, priority DESC, id ASC`)
 
 // SaveProfile inserts (id==0) or updates a profile. Empty apiKey on update keeps existing.
 func (d *DB) SaveProfile(p *LLMProfile) (int64, error) {
+	// Canonicalize the base URL the same way the engine does at runtime
+	// (agent.ConfigFrom), so stored and runtime values match and a trailing
+	// slash or bare "/" can't create a parser/validator differential in the
+	// keyless-update key-drop check below.
+	p.BaseURL = llmNormBase(p.BaseURL)
 	hint := p.APIKeyHint
 	if len(p.APIKey) >= 4 {
 		hint = "…" + p.APIKey[len(p.APIKey)-4:]
