@@ -11,35 +11,55 @@ import (
 	"time"
 )
 
-// llmBaseHostChanged reports whether an LLM profile's endpoint host moved. Used
-// when a profile is updated without a new key: a stored key must not be carried
-// onto a different host, where it would be sent as a credential to a possibly
-// untrusted endpoint. Compares hosts when both URLs parse; otherwise (e.g. a
-// move between an empty cloud base and a custom URL) falls back to a full
-// compare so any change is treated as a host change and clears the key.
-func llmBaseHostChanged(oldURL, newURL string) bool {
-	o := strings.TrimRight(strings.TrimSpace(oldURL), "/")
-	n := strings.TrimRight(strings.TrimSpace(newURL), "/")
-	if o == n {
-		return false
+// llmEndpointChanged reports whether an LLM profile's endpoint moved in a way
+// that must drop a stored key on a keyless update: the key would otherwise be
+// sent as a credential to the new target. It compares the full origin — scheme,
+// hostname and effective port — so a different host/port and an https→http
+// downgrade (same host, now cleartext) both count. When either URL does not
+// parse (e.g. a move between an empty cloud base and a custom URL) it falls back
+// to a full-string compare. On a non-TLS endpoint a changed proxy also counts,
+// since the key would travel in cleartext through a different intermediary.
+func llmEndpointChanged(oldURL, newURL, oldProxy, newProxy string) bool {
+	o := llmParseOrigin(oldURL)
+	n := llmParseOrigin(newURL)
+	if o.ok && n.ok {
+		if o.scheme != n.scheme || o.host != n.host || o.port != n.port {
+			return true
+		}
+	} else if strings.TrimRight(strings.TrimSpace(oldURL), "/") != strings.TrimRight(strings.TrimSpace(newURL), "/") {
+		return true
 	}
-	oh, ok1 := llmURLHost(o)
-	nh, ok2 := llmURLHost(n)
-	if ok1 && ok2 {
-		return !strings.EqualFold(oh, nh)
+	if n.ok && n.scheme != "https" && strings.TrimSpace(oldProxy) != strings.TrimSpace(newProxy) {
+		return true
 	}
-	return true
+	return false
 }
 
-func llmURLHost(s string) (string, bool) {
+type llmOrigin struct {
+	scheme, host, port string
+	ok                 bool
+}
+
+func llmParseOrigin(s string) llmOrigin {
+	s = strings.TrimRight(strings.TrimSpace(s), "/")
 	if s == "" {
-		return "", false
+		return llmOrigin{}
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
-		return "", false
+		return llmOrigin{}
 	}
-	return u.Host, true
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if port == "" {
+		switch scheme {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return llmOrigin{scheme: scheme, host: strings.ToLower(u.Hostname()), port: port, ok: true}
 }
 
 // ---------- LLM profiles ----------
@@ -206,21 +226,28 @@ VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$5,NULLIF($6,''),NULLIF($7,''),$8,$9,$
 	}
 	if p.APIKey == "" {
 		// Blank key on update = "keep the stored key" — but only while the endpoint
-		// stays the same host. If the base URL's host changed, drop the stored key
-		// so it is never sent as a credential to the new (possibly untrusted) host;
-		// the profile becomes keyless until a key is re-entered.
-		var oldBase sql.NullString
-		_ = d.QueryRow(`SELECT base_url FROM llm_profiles WHERE id=$1`, p.ID).Scan(&oldBase)
-		_, err := d.Exec(`UPDATE llm_profiles SET name=$1,format=$2,base_url=NULLIF($3,''),proxy=NULLIF($4,''),model=$5,rate_per_second=$6,rate_per_minute=$7,context_window_k=$8,reasoning_effort=$9,priority=$10,pool_exclude=$11,thinking_type=$12,streaming=$13,max_tokens=$14,max_tokens_field=$15,session_header_key=$16,retry_connect_attempts=$17,retry_connect_interval_ms=$18,retry_empty_attempts=$19,retry_empty_interval_ms=$20,retry_stream_attempts=$21,retry_stream_interval_ms=$22 WHERE id=$23`,
-			p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
-			r.Connect.Attempts, r.Connect.IntervalMS, r.Empty.Attempts, r.Empty.IntervalMS, r.Stream.Attempts, r.Stream.IntervalMS, p.ID)
+		// stays put. If it moved (different origin, an https→http downgrade, or a
+		// proxy change on a non-TLS endpoint) the stored key must not ride to the
+		// new target. Do the read-decide-write atomically in one transaction, and
+		// clear the key in the SAME statement, so there is never a committed state
+		// with the new endpoint and the old key (fail-open revocation).
+		tx, err := d.Begin()
 		if err != nil {
 			return p.ID, err
 		}
-		if llmBaseHostChanged(oldBase.String, p.BaseURL) {
-			_, err = d.Exec(`UPDATE llm_profiles SET api_key=NULL,api_key_hint='' WHERE id=$1`, p.ID)
+		defer tx.Rollback()
+		var oldBase, oldProxy sql.NullString
+		if err := tx.QueryRow(`SELECT base_url, proxy FROM llm_profiles WHERE id=$1 FOR UPDATE`, p.ID).
+			Scan(&oldBase, &oldProxy); err != nil && err != sql.ErrNoRows {
+			return p.ID, err
 		}
-		return p.ID, err
+		clear := llmEndpointChanged(oldBase.String, p.BaseURL, oldProxy.String, p.Proxy)
+		if _, err := tx.Exec(`UPDATE llm_profiles SET name=$1,format=$2,base_url=NULLIF($3,''),proxy=NULLIF($4,''),model=$5,rate_per_second=$6,rate_per_minute=$7,context_window_k=$8,reasoning_effort=$9,priority=$10,pool_exclude=$11,thinking_type=$12,streaming=$13,max_tokens=$14,max_tokens_field=$15,session_header_key=$16,retry_connect_attempts=$17,retry_connect_interval_ms=$18,retry_empty_attempts=$19,retry_empty_interval_ms=$20,retry_stream_attempts=$21,retry_stream_interval_ms=$22,api_key=CASE WHEN $23 THEN NULL ELSE api_key END,api_key_hint=CASE WHEN $23 THEN '' ELSE api_key_hint END WHERE id=$24`,
+			p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
+			r.Connect.Attempts, r.Connect.IntervalMS, r.Empty.Attempts, r.Empty.IntervalMS, r.Stream.Attempts, r.Stream.IntervalMS, clear, p.ID); err != nil {
+			return p.ID, err
+		}
+		return p.ID, tx.Commit()
 	}
 	_, err := d.Exec(`UPDATE llm_profiles SET name=$1,format=$2,base_url=NULLIF($3,''),proxy=NULLIF($4,''),model=$5,api_key=$6,api_key_hint=$7,rate_per_second=$8,rate_per_minute=$9,context_window_k=$10,reasoning_effort=$11,priority=$12,pool_exclude=$13,thinking_type=$14,streaming=$15,max_tokens=$16,max_tokens_field=$17,session_header_key=$18,retry_connect_attempts=$19,retry_connect_interval_ms=$20,retry_empty_attempts=$21,retry_empty_interval_ms=$22,retry_stream_attempts=$23,retry_stream_interval_ms=$24 WHERE id=$25`,
 		p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.APIKey, hint, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
@@ -860,7 +887,7 @@ type MCPServer struct {
 	Env       json.RawMessage `json:"env"`
 	URL       string          `json:"url,omitempty"`
 	Enabled   bool            `json:"enabled"`
-	Insecure  bool            `json:"insecure"` // http: skip TLS cert verification (self-signed servers, issue #108)
+	Insecure  bool            `json:"insecure"`        // http: skip TLS cert verification (self-signed servers, issue #108)
 	Tools     []string        `json:"tools,omitempty"` // cached tool names (mcp_tools_cache)
 }
 
