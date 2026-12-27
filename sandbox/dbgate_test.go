@@ -72,6 +72,70 @@ func TestScopeGateURLBlockRuleMatches(t *testing.T) {
 	}
 }
 
+func TestScopeGateAllowlistNotBypassedByURL(t *testing.T) {
+	// The allowlist authorizes only in-scope.example. A request to an
+	// out-of-scope host whose URL merely *mentions* the allowed host (query,
+	// path, userinfo) must NOT be authorized.
+	allow := []db.AssetInterceptRule{rule("fuzzy_url", "in-scope.example", "allow")}
+	g := NewScopeGate(nil, allow)
+
+	bypass := []string{
+		"http://evil.example/?x=in-scope.example",
+		"http://evil.example/in-scope.example",
+		"http://in-scope.example@evil.example/",
+	}
+	for _, raw := range bypass {
+		if d := g.Check("evil.example", 80, raw); d.Allowed {
+			t.Errorf("URL %q must not authorize out-of-scope host evil.example", raw)
+		}
+	}
+	// The genuinely in-scope host is still allowed.
+	if d := g.Check("in-scope.example", 443, "https://in-scope.example/"); !d.Allowed {
+		t.Errorf("in-scope host should be allowed, got %+v", d)
+	}
+}
+
+func TestScopeGateConnectURLBlockRuleBites(t *testing.T) {
+	// A host-level fuzzy_url block rule must deny a CONNECT (where the handler
+	// synthesizes https://host[:port]/) even though the path is invisible.
+	block := []db.AssetInterceptRule{rule("fuzzy_url", "blocked.example", "")}
+	g := NewScopeGate(block, nil)
+	if d := g.Check("blocked.example", 443, "https://blocked.example:443/"); d.Allowed {
+		t.Errorf("CONNECT to a URL-blocked host must be denied, got allowed")
+	}
+}
+
+func TestScopeGateURLBlockEncodingNormalized(t *testing.T) {
+	// A block rule on a path must bite through percent-encoding and dot-segment
+	// obfuscation.
+	block := []db.AssetInterceptRule{rule("fuzzy_url", "/admin", "")}
+	g := NewScopeGate(block, nil)
+	obfuscated := []string{
+		"http://app.example/%61dmin",          // percent-encoded 'a'
+		"http://app.example/public/../admin",  // dot segment
+		"http://app.example//admin",           // duplicate slash
+		"http://user:pw@app.example/admin#x",  // userinfo + fragment
+	}
+	for _, raw := range obfuscated {
+		if d := g.Check("app.example", 80, raw); d.Allowed {
+			t.Errorf("block rule should bite through obfuscation in %q", raw)
+		}
+	}
+}
+
+func TestScopeGateUnspecifiedDenied(t *testing.T) {
+	g := NewScopeGate(nil, nil).(*scopeRuleGate)
+	if d := g.Check("0.0.0.0", 80, ""); d.Allowed {
+		t.Errorf("0.0.0.0 must be denied even with no rules")
+	}
+	if d := g.CheckResolvedIP(net.ParseIP("0.0.0.0"), 80); d.Allowed {
+		t.Errorf("CheckResolvedIP must deny the unspecified address")
+	}
+	if d := g.CheckResolvedIP(net.ParseIP("::"), 80); d.Allowed {
+		t.Errorf("CheckResolvedIP must deny the unspecified v6 address")
+	}
+}
+
 func TestScopeGateCheckResolvedIPEnforcesBlockOnly(t *testing.T) {
 	// A domain allowlist plus an IP block: the resolved-IP guard must deny a
 	// blocked address WITHOUT re-applying the (domain) allowlist, so an in-scope

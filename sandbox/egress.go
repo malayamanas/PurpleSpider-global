@@ -174,22 +174,48 @@ func (p *AllowlistProxy) decide(method, host string, port int, rawURL string) De
 	return d
 }
 
-// canonicalHost normalizes a hostname so the gate and the dial target can never
-// disagree on identity: IP literals are canonicalized via net.ParseIP; domains
-// are lowercased, trailing-dot stripped, and IDNA-mapped to ASCII. A host that
-// fails IDNA conversion falls through lowercased (the resolved-IP check remains
-// the backstop for anything that still resolves).
-func canonicalHost(host string) string {
+// unicodeDotReplacer maps the IDNA label separators (ideographic full stop,
+// fullwidth full stop, halfwidth ideographic full stop) to an ASCII dot so a
+// trailing unicode dot cannot survive canonicalization.
+var unicodeDotReplacer = strings.NewReplacer("\u3002", ".", "\uFF0E", ".", "\uFF61", ".")
+
+// canonicalHost normalizes a hostname so the gate decision and the dial target
+// can never disagree on identity, and fails CLOSED: IP literals are
+// canonicalized via net.ParseIP (and unspecified addresses rejected); domains
+// have all unicode/ASCII trailing dots stripped, are IDNA-mapped and lowercased
+// by idna.Lookup, and are rejected outright on IDNA failure or empty labels
+// rather than falling through to a form that might differ from what is dialed.
+// ok is false when the host must be denied.
+func canonicalHost(host string) (canon string, ok bool) {
 	h := strings.TrimSpace(strings.Trim(host, "[]"))
-	h = strings.TrimSuffix(h, ".")
+	h = unicodeDotReplacer.Replace(h)
+	h = strings.TrimRight(h, ".")
+	if h == "" {
+		return "", false
+	}
 	if ip := net.ParseIP(h); ip != nil {
-		return ip.String()
+		if ip.IsUnspecified() {
+			return "", false
+		}
+		return ip.String(), true
 	}
-	h = strings.ToLower(h)
-	if ascii, err := idna.Lookup.ToASCII(h); err == nil && ascii != "" {
-		return ascii
+	ascii, err := idna.Lookup.ToASCII(h)
+	if err != nil || ascii == "" {
+		return "", false
 	}
-	return h
+	for _, label := range strings.Split(ascii, ".") {
+		if label == "" {
+			return "", false
+		}
+	}
+	// A mapped host may still be an IP literal (e.g. fullwidth digits).
+	if ip := net.ParseIP(ascii); ip != nil {
+		if ip.IsUnspecified() {
+			return "", false
+		}
+		return ip.String(), true
+	}
+	return ascii, true
 }
 
 // ServeHTTP implements http.Handler: CONNECT requests are tunneled, every other
@@ -221,15 +247,18 @@ func splitHostPort(authority string, defaultPort int) (string, int) {
 }
 
 func (p *AllowlistProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
-	host, port := splitHostPort(r.Host, 443)
-	host = canonicalHost(host)
-	if host == "" {
-		http.Error(w, "missing CONNECT target", http.StatusBadRequest)
+	rawHost, port := splitHostPort(r.Host, 443)
+	host, ok := canonicalHost(rawHost)
+	if !ok {
+		http.Error(w, "egress denied by scope: invalid or unspecified CONNECT host", http.StatusForbidden)
 		return
 	}
-	// rawURL is "" for CONNECT: the path is inside the TLS tunnel and not
-	// visible to a forward proxy. Host/IP/domain/CIDR rules still apply.
-	if d := p.decide(http.MethodConnect, host, port, ""); !d.Allowed {
+	// The request path is inside the TLS tunnel and invisible to a forward
+	// proxy, so path-scoped URL rules cannot be enforced on CONNECT. We still
+	// synthesize https://host[:port]/ so host-level URL *block* rules bite
+	// (fail-closed); host/IP/domain/CIDR rules apply as usual.
+	connectURL := "https://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/"
+	if d := p.decide(http.MethodConnect, host, port, connectURL); !d.Allowed {
 		http.Error(w, "egress denied by scope: "+d.Reason, http.StatusForbidden)
 		return
 	}
@@ -287,19 +316,19 @@ func (p *AllowlistProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Scheme == "https" {
 		defaultPort = 443
 	}
-	host, port := splitHostPort(r.URL.Host, defaultPort)
-	host = canonicalHost(host)
+	rawHost, port := splitHostPort(r.URL.Host, defaultPort)
+	host, ok := canonicalHost(rawHost)
+	if !ok {
+		http.Error(w, "egress denied by scope: invalid or unspecified host", http.StatusForbidden)
+		return
+	}
 
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = "" // required for client-side requests
 	outReq.Header.Del("Proxy-Connection")
 	// Pin the request to the canonical host so the gate decision and the actual
-	// connection cannot diverge.
-	if port == defaultPort {
-		outReq.URL.Host = host
-	} else {
-		outReq.URL.Host = net.JoinHostPort(host, strconv.Itoa(port))
-	}
+	// connection cannot diverge. net.JoinHostPort brackets IPv6 literals.
+	outReq.URL.Host = net.JoinHostPort(host, strconv.Itoa(port))
 	outReq.Host = outReq.URL.Host
 
 	// On the plain-HTTP path the full URL (including path) is visible, so pass

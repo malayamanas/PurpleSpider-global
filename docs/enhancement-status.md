@@ -69,9 +69,31 @@ just prompt-level." So P3 is split:
     URL on the HTTP path (no more fabricated `host:port`); CONNECT passes `""`
     because the path is inside TLS — documented as the inherent limit of any
     forward proxy, with host/IP/domain/CIDR rules still enforced on CONNECT.
+- **Security hardening round 2 (automated review, addressed before merge):**
+  - *Allowlist bypass via attacker URL (HIGH, self-introduced by round 1):* the
+    full request URL was used for **both** block and allow matching, so a
+    `fuzzy_url` allow rule could be satisfied by attacker-controlled URL text.
+    Fixed by splitting evaluation — **allow** now matches host/IP plus a URL
+    *synthesized from the canonical host+port* (never the request URL);
+    **block** matches host/IP plus normalized request-URL variants (fail-closed).
+  - *Incomplete host canonicalization (HIGH):* `canonicalHost` now maps unicode
+    dot separators, strips all trailing dots, rejects empty labels and IDNA
+    failures, rejects unspecified addresses, and **fails closed** (returns
+    not-ok → 403) instead of falling through.
+  - *Unspecified-address bypass (MEDIUM):* `0.0.0.0`/`::` (which route to
+    loopback and dodge `127.0.0.0/8`/`::1` blocks) are denied in both `Check`
+    and `CheckResolvedIP`.
+  - *CONNECT URL block fail-open (MEDIUM):* CONNECT now synthesizes
+    `https://host[:port]/` so host-level URL block rules bite (path still
+    unseen — inherent TLS-tunnel limit, documented).
+  - *URL block bypass via encoding (MEDIUM):* block matching normalizes URL
+    variants — strips userinfo/fragment, percent-decodes the path, resolves dot
+    segments and duplicate slashes, drops the query.
+  - *Unbracketed IPv6 (MEDIUM):* outbound host always built with
+    `net.JoinHostPort` (brackets IPv6).
 - **Verification (2026-12-27):**
   - `go vet ./sandbox/` → clean.
-  - `go test ./sandbox/ -count=1 -v` → **15/15 PASS** (10 original + 5 added for the fixes above).
+  - `go test ./sandbox/ -count=1 -v` → **19/19 PASS** (10 original + 9 added across both hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
 ### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)

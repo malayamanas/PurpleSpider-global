@@ -200,18 +200,32 @@ func TestNilGateDefaultsToAllowAll(t *testing.T) {
 }
 
 func TestCanonicalHost(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"EXAMPLE.COM", "example.com"},
-		{"example.com.", "example.com"},
-		{"ExAmPlE.CoM.", "example.com"},
-		{" example.com ", "example.com"},
-		{"127.0.0.1", "127.0.0.1"},
-		{"[::1]", "::1"},
-		{"münchen.de", "xn--mnchen-3ya.de"},
+	cases := []struct {
+		in     string
+		want   string
+		wantOK bool
+	}{
+		{"EXAMPLE.COM", "example.com", true},
+		{"example.com.", "example.com", true},
+		{"example.com..", "example.com", true},   // multiple trailing dots
+		{"example.com\u3002", "example.com", true}, // ideographic full stop
+		{"ExAmPlE.CoM.", "example.com", true},
+		{" example.com ", "example.com", true},
+		{"127.0.0.1", "127.0.0.1", true},
+		{"[::1]", "::1", true},
+		{"münchen.de", "xn--mnchen-3ya.de", true},
+		// fail closed:
+		{"", "", false},
+		{"0.0.0.0", "", false},   // unspecified → never a target
+		{"::", "", false},        // unspecified v6
+		{"exa mple.com", "", false}, // space → IDNA failure
+		{"a..b", "", false},      // empty label
+		{".", "", false},         // only a dot
 	}
 	for _, c := range cases {
-		if got := canonicalHost(c.in); got != c.want {
-			t.Errorf("canonicalHost(%q) = %q, want %q", c.in, got, c.want)
+		got, ok := canonicalHost(c.in)
+		if got != c.want || ok != c.wantOK {
+			t.Errorf("canonicalHost(%q) = (%q,%v), want (%q,%v)", c.in, got, ok, c.want, c.wantOK)
 		}
 	}
 }
