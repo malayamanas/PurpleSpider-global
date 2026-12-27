@@ -12,17 +12,39 @@
 // dependency, so it is deterministically testable. The adapter that builds a
 // ScopeGate from the live task scope rules lives in dbgate.go and reuses the
 // canonical matcher in package db (no reimplemented matching).
+//
+// # Enforcement model (and its limits)
+//
+// Two checks run on every outbound connection:
+//
+//  1. A NAME check (ScopeGate.Check) on the canonicalized host/URL, before any
+//     dial. Canonicalization (IDNA → ASCII, lowercase, trailing-dot strip,
+//     IP-literal normalization) closes parser-differential bypasses.
+//  2. A RESOLVED-IP check (DialGuard.CheckResolvedIP) via the dialer's
+//     ControlContext hook, on the IP actually dialed. This defeats DNS
+//     rebinding / check-then-resolve bypasses where a permitted name resolves
+//     to a blocked address.
+//
+// Limit: for CONNECT (HTTPS) the request path is inside the TLS tunnel and a
+// forward proxy cannot see it, so path-scoped URL rules (exact_url/fuzzy_url
+// with a path) cannot be enforced on CONNECT — only host/IP/domain/CIDR rules
+// are. Path-level inspection requires the separate TLS-terminating recording
+// proxy. On the plain-HTTP path the full URL is checked.
 package sandbox
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 // Decision is the outcome of a scope check for one egress target.
@@ -34,26 +56,38 @@ type Decision struct {
 }
 
 // ScopeGate decides whether egress to a single target is permitted. host is the
-// hostname or IP literal (no port); port is the TCP port (0 if unknown).
-// Implementations must be safe for concurrent use.
+// canonicalized hostname or IP literal (no port); port is the TCP port (0 if
+// unknown); rawURL is the full request URL when available (plain-HTTP path) and
+// "" when it is not (CONNECT tunnels, whose path is encrypted). Implementations
+// must be safe for concurrent use.
 type ScopeGate interface {
-	Check(host string, port int) Decision
+	Check(host string, port int, rawURL string) Decision
+}
+
+// DialGuard is an optional capability of a ScopeGate: when implemented, the
+// proxy consults it at connect time with the IP actually resolved/dialed, so
+// block rules defeat DNS rebinding and numeric-host evasions. It must check
+// ONLY deny/block rules — the hostname was already allow-checked by Check, and
+// re-applying an allowlist to a raw IP would wrongly reject in-scope domains
+// whose addresses are not individually allowlisted.
+type DialGuard interface {
+	CheckResolvedIP(ip net.IP, port int) Decision
 }
 
 // GateFunc adapts a plain function to ScopeGate.
-type GateFunc func(host string, port int) Decision
+type GateFunc func(host string, port int, rawURL string) Decision
 
 // Check implements ScopeGate.
-func (f GateFunc) Check(host string, port int) Decision { return f(host, port) }
+func (f GateFunc) Check(host string, port int, rawURL string) Decision { return f(host, port, rawURL) }
 
 // AllowAll is a ScopeGate that permits every target. Use only in contexts where
 // scope is enforced elsewhere; it is the explicit, named opposite of a real
 // allowlist so a permissive default is never silent.
-var AllowAll ScopeGate = GateFunc(func(string, int) Decision { return Decision{Allowed: true} })
+var AllowAll ScopeGate = GateFunc(func(string, int, string) Decision { return Decision{Allowed: true} })
 
 // EgressEvent records one proxy decision for logging/auditing.
 type EgressEvent struct {
-	Method  string // "CONNECT" for TLS tunnels, otherwise the HTTP method
+	Method  string // "CONNECT" for tunnels, "DIAL" for a resolved-IP check, else the HTTP method
 	Host    string
 	Port    int
 	Allowed bool
@@ -71,6 +105,7 @@ type AllowlistProxy struct {
 	// DialTimeout bounds the time to establish an upstream connection.
 	DialTimeout time.Duration
 
+	dialer    *net.Dialer
 	transport *http.Transport
 
 	mu  sync.Mutex
@@ -80,7 +115,8 @@ type AllowlistProxy struct {
 
 // NewAllowlistProxy builds a proxy enforcing gate. A nil gate is treated as
 // AllowAll (explicit, not silent: callers choosing no enforcement pass AllowAll
-// or nil deliberately).
+// or nil deliberately). If gate implements DialGuard, resolved IPs are checked
+// against block rules at dial time for both the CONNECT and HTTP paths.
 func NewAllowlistProxy(gate ScopeGate) *AllowlistProxy {
 	if gate == nil {
 		gate = AllowAll
@@ -89,13 +125,34 @@ func NewAllowlistProxy(gate ScopeGate) *AllowlistProxy {
 		gate:        gate,
 		DialTimeout: 30 * time.Second,
 	}
+	p.dialer = &net.Dialer{
+		Timeout:   p.DialTimeout,
+		KeepAlive: 30 * time.Second,
+	}
+	if dg, ok := gate.(DialGuard); ok {
+		p.dialer.ControlContext = func(_ context.Context, _, address string, _ syscall.RawConn) error {
+			hostStr, portStr, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil
+			}
+			ip := net.ParseIP(strings.Trim(hostStr, "[]"))
+			if ip == nil {
+				// ControlContext always receives a resolved IP literal; a
+				// non-IP here would mean the stdlib changed, so fail safe.
+				return fmt.Errorf("egress denied: unresolved dial address %q", address)
+			}
+			port, _ := strconv.Atoi(portStr)
+			if d := dg.CheckResolvedIP(ip, port); !d.Allowed {
+				p.emit(EgressEvent{Method: "DIAL", Host: ip.String(), Port: port, Allowed: false, Reason: d.Reason})
+				return fmt.Errorf("egress denied by scope (resolved IP %s): %s", ip, d.Reason)
+			}
+			return nil
+		}
+	}
 	p.transport = &http.Transport{
-		Proxy: nil, // never chain to an ambient proxy; we are the egress point
-		DialContext: (&net.Dialer{
-			Timeout:   p.DialTimeout,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:     false,
+		Proxy:               nil, // never chain to an ambient proxy; we are the egress point
+		DialContext:         p.dialer.DialContext,
+		ForceAttemptHTTP2:   false,
 		MaxIdleConns:        100,
 		IdleConnTimeout:     90 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,
@@ -110,11 +167,29 @@ func (p *AllowlistProxy) emit(ev EgressEvent) {
 	}
 }
 
-// decide runs the gate and emits the decision event.
-func (p *AllowlistProxy) decide(method, host string, port int) Decision {
-	d := p.gate.Check(host, port)
+// decide runs the name gate and emits the decision event.
+func (p *AllowlistProxy) decide(method, host string, port int, rawURL string) Decision {
+	d := p.gate.Check(host, port, rawURL)
 	p.emit(EgressEvent{Method: method, Host: host, Port: port, Allowed: d.Allowed, Reason: d.Reason})
 	return d
+}
+
+// canonicalHost normalizes a hostname so the gate and the dial target can never
+// disagree on identity: IP literals are canonicalized via net.ParseIP; domains
+// are lowercased, trailing-dot stripped, and IDNA-mapped to ASCII. A host that
+// fails IDNA conversion falls through lowercased (the resolved-IP check remains
+// the backstop for anything that still resolves).
+func canonicalHost(host string) string {
+	h := strings.TrimSpace(strings.Trim(host, "[]"))
+	h = strings.TrimSuffix(h, ".")
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.String()
+	}
+	h = strings.ToLower(h)
+	if ascii, err := idna.Lookup.ToASCII(h); err == nil && ascii != "" {
+		return ascii
+	}
+	return h
 }
 
 // ServeHTTP implements http.Handler: CONNECT requests are tunneled, every other
@@ -147,11 +222,14 @@ func splitHostPort(authority string, defaultPort int) (string, int) {
 
 func (p *AllowlistProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	host, port := splitHostPort(r.Host, 443)
+	host = canonicalHost(host)
 	if host == "" {
 		http.Error(w, "missing CONNECT target", http.StatusBadRequest)
 		return
 	}
-	if d := p.decide(http.MethodConnect, host, port); !d.Allowed {
+	// rawURL is "" for CONNECT: the path is inside the TLS tunnel and not
+	// visible to a forward proxy. Host/IP/domain/CIDR rules still apply.
+	if d := p.decide(http.MethodConnect, host, port, ""); !d.Allowed {
 		http.Error(w, "egress denied by scope: "+d.Reason, http.StatusForbidden)
 		return
 	}
@@ -163,7 +241,8 @@ func (p *AllowlistProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	target := net.JoinHostPort(host, strconv.Itoa(port))
-	upstream, err := (&net.Dialer{Timeout: p.DialTimeout}).DialContext(r.Context(), "tcp", target)
+	// p.dialer carries the ControlContext resolved-IP guard (if any).
+	upstream, err := p.dialer.DialContext(r.Context(), "tcp", target)
 	if err != nil {
 		http.Error(w, "upstream dial failed: "+err.Error(), http.StatusBadGateway)
 		return
@@ -209,14 +288,26 @@ func (p *AllowlistProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		defaultPort = 443
 	}
 	host, port := splitHostPort(r.URL.Host, defaultPort)
-	if d := p.decide(r.Method, host, port); !d.Allowed {
+	host = canonicalHost(host)
+
+	outReq := r.Clone(r.Context())
+	outReq.RequestURI = "" // required for client-side requests
+	outReq.Header.Del("Proxy-Connection")
+	// Pin the request to the canonical host so the gate decision and the actual
+	// connection cannot diverge.
+	if port == defaultPort {
+		outReq.URL.Host = host
+	} else {
+		outReq.URL.Host = net.JoinHostPort(host, strconv.Itoa(port))
+	}
+	outReq.Host = outReq.URL.Host
+
+	// On the plain-HTTP path the full URL (including path) is visible, so pass
+	// it for exact_url/fuzzy_url rules.
+	if d := p.decide(r.Method, host, port, outReq.URL.String()); !d.Allowed {
 		http.Error(w, "egress denied by scope: "+d.Reason, http.StatusForbidden)
 		return
 	}
-
-	outReq := r.Clone(r.Context())
-	outReq.RequestURI = ""        // required for client-side requests
-	outReq.Header.Del("Proxy-Connection")
 
 	resp, err := p.transport.RoundTrip(outReq)
 	if err != nil {

@@ -54,9 +54,24 @@ just prompt-level." So P3 is split:
   - [x] Block rule beats allow rule (precedence) — `TestScopeGateBlockTakesPrecedence`.
   - [x] Allowlist denies unlisted targets; unconfigured = permissive (matches prompt-layer gate) — `TestScopeGateAllowlistSemantics`, `TestScopeGatePermissiveWhenUnconfigured`.
   - [x] IP vs domain classification is correct — `TestScopeGateIPClassifiedFromDomain`, `TestSplitHostPort`.
+- **Security hardening (automated review, addressed before merge):**
+  - *DNS-rebinding / check-then-resolve (HIGH):* added a shared dialer with a
+    `ControlContext` hook (`DialGuard.CheckResolvedIP`) that checks the IP
+    **actually dialed** against block rules, for both CONNECT and HTTP. The
+    resolved-IP check enforces block rules only (not the allowlist), so an
+    in-scope domain resolving to an un-blocked address still works while a
+    rebind to a blocked IP (incl. cloud-metadata 169.254.169.254) is refused.
+  - *Parser differential / un-normalized host (HIGH):* `canonicalHost` now
+    IDNA-maps, lowercases, strips the trailing dot, and normalizes IP literals
+    before the gate, and the same canonical host is pinned on the outbound
+    request so decision and connection cannot diverge.
+  - *URL block rules fail-open (MEDIUM):* the gate now receives the real request
+    URL on the HTTP path (no more fabricated `host:port`); CONNECT passes `""`
+    because the path is inside TLS — documented as the inherent limit of any
+    forward proxy, with host/IP/domain/CIDR rules still enforced on CONNECT.
 - **Verification (2026-12-27):**
   - `go vet ./sandbox/` → clean.
-  - `go test ./sandbox/ -count=1 -v` → **10/10 PASS** (`ok … /sandbox 1.399s`).
+  - `go test ./sandbox/ -count=1 -v` → **15/15 PASS** (10 original + 5 added for the fixes above).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
 ### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)

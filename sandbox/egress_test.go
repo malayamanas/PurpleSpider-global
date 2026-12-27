@@ -3,6 +3,7 @@ package sandbox
 import (
 	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,12 +17,22 @@ func gateAllowing(hosts ...string) ScopeGate {
 	for _, h := range hosts {
 		set[h] = true
 	}
-	return GateFunc(func(host string, _ int) Decision {
+	return GateFunc(func(host string, _ int, _ string) Decision {
 		if set[host] {
 			return Decision{Allowed: true}
 		}
 		return Decision{Allowed: false, Reason: "host " + host + " not in allowlist"}
 	})
+}
+
+// ipBlockingGate allows every name but blocks every resolved IP, modeling a
+// check-then-resolve / DNS-rebinding target: the name passes, the address does
+// not.
+type ipBlockingGate struct{}
+
+func (ipBlockingGate) Check(string, int, string) Decision { return Decision{Allowed: true} }
+func (ipBlockingGate) CheckResolvedIP(ip net.IP, _ int) Decision {
+	return Decision{Allowed: false, Reason: "resolved IP " + ip.String() + " is blocked"}
 }
 
 // clientThrough builds an http.Client whose egress goes through proxyURL and
@@ -183,7 +194,89 @@ func TestConnectDeniedNoTunnel(t *testing.T) {
 
 func TestNilGateDefaultsToAllowAll(t *testing.T) {
 	p := NewAllowlistProxy(nil)
-	if d := p.gate.Check("anything.example", 443); !d.Allowed {
+	if d := p.gate.Check("anything.example", 443, ""); !d.Allowed {
 		t.Fatalf("nil gate should default to AllowAll, got %+v", d)
+	}
+}
+
+func TestCanonicalHost(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"EXAMPLE.COM", "example.com"},
+		{"example.com.", "example.com"},
+		{"ExAmPlE.CoM.", "example.com"},
+		{" example.com ", "example.com"},
+		{"127.0.0.1", "127.0.0.1"},
+		{"[::1]", "::1"},
+		{"münchen.de", "xn--mnchen-3ya.de"},
+	}
+	for _, c := range cases {
+		if got := canonicalHost(c.in); got != c.want {
+			t.Errorf("canonicalHost(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// TestDialGuardBlocksResolvedIPHTTP proves the resolved-IP guard blocks a dial
+// whose name passed the allow check: the HTTP path returns a gateway error and
+// the upstream is never reached.
+func TestDialGuardBlocksResolvedIPHTTP(t *testing.T) {
+	var hits int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	var dialEv EgressEvent
+	proxy := NewAllowlistProxy(ipBlockingGate{})
+	proxy.OnEvent = func(e EgressEvent) {
+		if e.Method == "DIAL" {
+			dialEv = e
+		}
+	}
+	addr, err := proxy.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer proxy.Close()
+
+	resp, err := clientThrough(t, "http://"+addr).Get(upstream.URL)
+	if err == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusBadGateway {
+			t.Fatalf("want 502 (dial blocked), got %d", resp.StatusCode)
+		}
+	}
+	if atomic.LoadInt32(&hits) != 0 {
+		t.Fatalf("upstream reached %d times despite resolved-IP block", hits)
+	}
+	if dialEv.Allowed || dialEv.Method != "DIAL" {
+		t.Fatalf("expected a DIAL deny event, got %+v", dialEv)
+	}
+}
+
+// TestDialGuardBlocksResolvedIPConnect proves the same for the CONNECT path.
+func TestDialGuardBlocksResolvedIPConnect(t *testing.T) {
+	var hits int32
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	proxy := NewAllowlistProxy(ipBlockingGate{})
+	addr, err := proxy.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer proxy.Close()
+
+	resp, err := clientThrough(t, "http://"+addr).Get(upstream.URL)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatalf("expected CONNECT dial to be refused, got status %d", resp.StatusCode)
+	}
+	if atomic.LoadInt32(&hits) != 0 {
+		t.Fatalf("tls upstream reached %d times despite resolved-IP block", hits)
 	}
 }
