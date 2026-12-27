@@ -152,6 +152,7 @@ function FindingDetailInner() {
           <Separator orientation="vertical" className="mx-1 h-4" />
           <StatusBadge domain="severity" value={finding.severity} dot />
           <StatusBadge domain="finding" value={finding.status} dot />
+          <StatusBadge domain="validation" value={finding.validation ?? "unverified"} dot />
           {finding.inherited && finding.source_task_id && (
             <Badge variant="outline">{t("detail.sourceTask", { id: finding.source_task_id })}</Badge>
           )}
@@ -194,6 +195,31 @@ function FindingDetailInner() {
                   )}
                 </CardContent>
               </Card>
+              {finding.poc && (
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <CardTitle className="text-sm">{t("detail.poc")}</CardTitle>
+                    <CopyButton text={finding.poc} successMessage={t("detail.pocCopied")} />
+                  </CardHeader>
+                  <CardContent>
+                    <pre className="max-h-[46vh] overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">
+                      {finding.poc}
+                    </pre>
+                  </CardContent>
+                </Card>
+              )}
+              {finding.replay_evidence && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">{t("detail.replayEvidence")}</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <pre className="max-h-[46vh] overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">
+                      {finding.replay_evidence}
+                    </pre>
+                  </CardContent>
+                </Card>
+              )}
               <FindingTrafficPanel
                 key={id}
                 findingId={id}

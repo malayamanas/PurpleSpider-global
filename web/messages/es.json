@@ -222,6 +222,11 @@
       "resolved": "Resuelta",
       "risk_accepted": "Riesgo aceptado"
     },
+    "validation": {
+      "unverified": "Sin verificar",
+      "validated": "Validada",
+      "proven": "Probada"
+    },
     "goal": {
       "abandoned": "Abandonado",
       "met": "Cumplido",
@@ -1442,6 +1447,9 @@
       "summaryEmpty": "(Sin resumen)",
       "evidence": "Evidencia / PoC",
       "evidenceEmpty": "(Sin evidencia)",
+      "poc": "Prueba de concepto",
+      "pocCopied": "PoC copiado",
+      "replayEvidence": "Evidencia de reproducción",
       "reportStale": "La evidencia de tráfico cambió, por lo que es necesario regenerar el informe detallado.",
       "statusTitle": "Estado",
       "fieldId": "ID de la vulnerabilidad",

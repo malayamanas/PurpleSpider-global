@@ -32,6 +32,12 @@ type DBFinding struct {
 	AssetIDs        []int64
 	Status          string
 	Report          string // 详细报告(Markdown);仅 GetFinding 填充,列表查询不带
+	// P0 验证状态(与 Status 正交)。Validation ∈ {unverified,validated,proven}；
+	// ValidatedAt 仅在 proven 时非空；PoC/ReplayEvidence 体积大,仅 GetFinding 填充。
+	Validation      string
+	ValidatedAt     *time.Time
+	PoC             string // 仅 GetFinding 填充
+	ReplayEvidence  string // 仅 GetFinding 填充
 	CreatedAt       time.Time
 	TaskDescription string // populated via LEFT JOIN on tasks
 }
@@ -76,6 +82,25 @@ func ValidSeverity(s string) bool {
 	return false
 }
 
+// Finding validation states (findings.validation) — P0. This axis is ORTHOGONAL to
+// the triage Status above: it records whether a PoC has actually reproduced the vuln,
+// not how a human has dispositioned it. A finding is only trustworthy as "confirmed"
+// when it is Proven.
+const (
+	ValidationUnverified = "unverified" // 未验证：仅有叙述性证据,无可复现 PoC
+	ValidationValidated  = "validated"  // 已附自包含 PoC,但尚未在复现步骤中跑通
+	ValidationProven     = "proven"     // PoC 在复现(retest)中实际复现,附捕获证据
+)
+
+// ValidFindingValidation reports whether s is a known validation state.
+func ValidFindingValidation(s string) bool {
+	switch s {
+	case ValidationUnverified, ValidationValidated, ValidationProven:
+		return true
+	}
+	return false
+}
+
 // AddFinding inserts a finding into the standalone findings table. taskID and
 // nodeID may be 0 (stored as NULL). name may be "" (frontend falls back to
 // vulnclass). Returns the new finding id.
@@ -104,6 +129,7 @@ func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary
 // list query selects, so scanFinding stays in sync across callers.
 const findingSelectCols = `f.id, f.task_id, f.node_id, f.vulnclass, COALESCE(f.name, ''), f.severity, f.summary,
 	       f.evidence, f.worker, f.asset_ids, COALESCE(f.status, 'pending'), f.created_at,
+	       COALESCE(f.validation, 'unverified'), f.validated_at,
 	       COALESCE(t.description, '') AS task_description, f.evidence_version, f.report_evidence_version,
  (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id)`
 
@@ -118,7 +144,7 @@ func scanFindings(rows interface {
 		f := &DBFinding{}
 		var aidsJSON string
 		if err := rows.Scan(&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
-			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt, &f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount); err != nil {
+			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt, &f.Validation, &f.ValidatedAt, &f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(aidsJSON), &f.AssetIDs)
@@ -511,6 +537,7 @@ func (d *DB) ListFindingsForExport(f FindingFilter, ids []int64) ([]*DBFinding, 
 		var aidsJSON string
 		if err := rows.Scan(&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
 			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt,
+			&f.Validation, &f.ValidatedAt,
 			&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &f.Report); err != nil {
 			return nil, err
 		}
@@ -633,13 +660,14 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 	f := &DBFinding{}
 	var aidsJSON string
-	err := d.QueryRow(`SELECT `+findingSelectCols+`, COALESCE(f.report, '')
+	err := d.QueryRow(`SELECT `+findingSelectCols+`, COALESCE(f.report, ''), COALESCE(f.poc, ''), COALESCE(f.replay_evidence, '')
 		FROM findings f
 		LEFT JOIN tasks t ON f.task_id = t.id
 		WHERE f.id = $1`, id).Scan(
 		&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
 		&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt,
-		&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &f.Report)
+		&f.Validation, &f.ValidatedAt,
+		&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &f.Report, &f.PoC, &f.ReplayEvidence)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -702,6 +730,76 @@ func (d *DB) SetFindingStatus(id int64, status string) (int64, error) {
 	return res.RowsAffected()
 }
 
+// SetFindingPoCByNodeID attaches a self-contained executable PoC to the finding whose
+// node_id matches (report_finding returns that node id), and lifts an unverified finding
+// to "validated" — a PoC exists but has not yet been reproduced. It never downgrades a
+// finding already "proven" (a reproduced replay outranks a later PoC edit). An empty poc
+// clears the field and leaves validation untouched. Returns rows affected (0 = no row).
+func (d *DB) SetFindingPoCByNodeID(ctx context.Context, nodeID int64, poc string) (int64, error) {
+	res, err := d.ExecContext(ctx, `UPDATE findings SET poc=$2,
+		validation=CASE WHEN $2<>'' AND validation=$3 THEN $4 ELSE validation END
+		WHERE node_id=$1`, nodeID, poc, ValidationUnverified, ValidationValidated)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// MarkFindingProven records that a PoC actually reproduced the vulnerability: it sets
+// validation='proven' and stamps validated_at, and stores the captured request/response
+// as replay_evidence (a non-empty value replaces any prior capture; empty keeps it). This
+// is the ONLY path that yields "proven" — the plan's trust gate. Returns rows affected.
+func (d *DB) MarkFindingProven(ctx context.Context, id int64, replayEvidence string) (int64, error) {
+	var n int64
+	err := d.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
+		if err := LockFindingEvidenceTx(tx, id, nil); err != nil {
+			if errors.Is(err, ErrFindingNotFound) {
+				return nil
+			}
+			return err
+		}
+		res, err := markFindingProvenTx(ctx, tx, id, replayEvidence)
+		if err != nil {
+			return err
+		}
+		n = res
+		return nil
+	})
+	return n, err
+}
+
+// markFindingProvenTx is the in-transaction core of MarkFindingProven, shared with the
+// retest finisher so a reproduced replay and a manual prove land through one statement.
+func markFindingProvenTx(ctx context.Context, tx *sql.Tx, id int64, replayEvidence string) (int64, error) {
+	res, err := tx.ExecContext(ctx, `UPDATE findings SET validation=$2, validated_at=now(),
+		replay_evidence=CASE WHEN $3<>'' THEN $3 ELSE replay_evidence END
+		WHERE id=$1`, id, ValidationProven, replayEvidence)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// FindingValidationByNodeID returns the validation state of the finding anchored to an
+// exploration node (0/"" when no finding maps to that node). Used by the prove_goal soft
+// gate to warn when a goal is being proven by a finding that was never reproduced.
+func (d *DB) FindingValidationByNodeID(nodeID int64) (validation string, found bool, err error) {
+	err = d.QueryRow(`SELECT COALESCE(validation,'unverified') FROM findings WHERE node_id=$1`, nodeID).Scan(&validation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return validation, true, nil
+}
+
+// FindingValidationByNodeID exposes the DB lookup on the exploration store so a worker
+// ToolSet (which holds only the store) can consult a finding's validation state.
+func (s *ExplorationStore) FindingValidationByNodeID(nodeID int64) (string, bool, error) {
+	return s.db.FindingValidationByNodeID(nodeID)
+}
+
 // SetFindingReportByNodeID sets the Markdown report on the standalone finding row
 // whose node_id matches — report_finding returns that node id, so an agent tool
 // can address the finding it just created. Returns rows affected (0 when no row).
@@ -754,9 +852,10 @@ func (d *DB) SetFindingVulnClass(id int64, vulnclass string) (int64, error) {
 type FindingMeta struct {
 	TrafficCount int
 
-	ID       int64
-	Status   string
-	AssetIDs []int64
+	ID         int64
+	Status     string
+	Validation string // P0 validation axis (unverified|validated|proven)
+	AssetIDs   []int64
 }
 
 // FindingMetaByNodeID maps a task's finding node ids to their standalone-row
@@ -774,7 +873,7 @@ func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 	if taskID <= 0 {
 		return out, nil
 	}
-	rows, err := d.Query(`SELECT node_id, id, COALESCE(status,'pending'), asset_ids, (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=findings.id) FROM findings
+	rows, err := d.Query(`SELECT node_id, id, COALESCE(status,'pending'), COALESCE(validation,'unverified'), asset_ids, (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=findings.id) FROM findings
 		WHERE task_id=$1 AND node_id IS NOT NULL`, taskID)
 	if err != nil {
 		return out, err
@@ -784,7 +883,7 @@ func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 		var nid int64
 		var m FindingMeta
 		var aidsJSON string
-		if err := rows.Scan(&nid, &m.ID, &m.Status, &aidsJSON, &m.TrafficCount); err != nil {
+		if err := rows.Scan(&nid, &m.ID, &m.Status, &m.Validation, &aidsJSON, &m.TrafficCount); err != nil {
 			return out, err
 		}
 		_ = json.Unmarshal([]byte(aidsJSON), &m.AssetIDs)

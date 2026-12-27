@@ -1154,6 +1154,31 @@ func (t *ToolSet) listGoals() actool.CoreTool {
 		})
 }
 
+// validationWarningText renders the overclaim-guard warning appended to a prove_goal
+// result when a finding has not been reproduced. It returns "" for a proven (or unknown)
+// finding, so a validated claim stays silent. Kept pure for unit testing.
+func validationWarningText(nodeID int64, validation string) string {
+	if validation == "" || validation == db.ValidationProven {
+		return ""
+	}
+	return fmt.Sprintf("\n\n⚠ overclaim guard: finding (node %d) is '%s', NOT 'proven' — no PoC has reproduced it. "+
+		"The goal is marked met, but treat this as a CLAIM, not a confirmed result: do not escalate severity on it. "+
+		"Attach a self-contained PoC via report_finding's `poc` field, then run a retest to reproduce it; a reproduced retest marks the finding 'proven'.", nodeID, validation)
+}
+
+// proveValidationWarning consults the finding behind a prove_goal evidence node and, when
+// it is a vulnerability finding that is not yet proven, returns the overclaim warning.
+func (t *ToolSet) proveValidationWarning(evidenceNodeID int64, kind string) string {
+	if kind != db.KindFinding || t.ts == nil {
+		return ""
+	}
+	v, ok, err := t.ts.FindingValidationByNodeID(evidenceNodeID)
+	if err != nil || !ok {
+		return ""
+	}
+	return validationWarningText(evidenceNodeID, v)
+}
+
 func (t *ToolSet) proveGoal() actool.CoreTool {
 	return t.writeExpTool("prove_goal", "Call this when you judge that a finding/fact proves a goal has been achieved: links the evidence node to the goal node and marks the goal met.",
 		obj(map[string]any{
@@ -1182,6 +1207,11 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			}
 			_ = t.ts.Link(ev, db.RelProves, goal)
 			_ = t.ts.SetNodeState(goal, "met")
+			// Overclaim soft gate (P0): a goal proven by a vulnerability finding that was
+			// never reproduced is a claim, not a proof. We still mark the goal met (the
+			// operator chose a non-blocking gate), but we warn the agent and tell it how to
+			// reach "proven" so it does not escalate severity on unvalidated evidence.
+			warn := t.proveValidationWarning(ev, evidenceNode.Kind)
 			// 每标记一个目标 met，就检查本任务是否【所有目标】都已 met；若是，自动判定
 			// 任务完成（置 GoalMet），无需再依赖模型显式调 goal_met。
 			if goals, err := t.ts.ListByKind(db.KindGoal, 1000); err == nil && len(goals) > 0 {
@@ -1195,10 +1225,10 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 				if allMet {
 					t.GoalMet = true
 					t.Reason = fmt.Sprintf("all %d goals are met (last triggered by goal %d)", len(goals), goal)
-					return actool.Text(fmt.Sprintf("goal %d marked met; all goals of this task have been achieved, the task is automatically judged complete", goal)), nil
+					return actool.Text(fmt.Sprintf("goal %d marked met; all goals of this task have been achieved, the task is automatically judged complete%s", goal, warn)), nil
 				}
 			}
-			return actool.Text(fmt.Sprintf("goal %d marked met", goal)), nil
+			return actool.Text(fmt.Sprintf("goal %d marked met%s", goal, warn)), nil
 		})
 }
 
@@ -1221,12 +1251,14 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		"vulnclass": str("Vulnerability class"), "name": str("Vulnerability name"), "severity": str("critical|high|medium|low"), "summary": str("Finding summary"),
 		"intent_id": idp("Intent id of the current task"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Affected asset ids"},
 		"evidence":         str("Evidence/PoC text"),
+		"poc":              str("Optional but strongly encouraged: a SELF-CONTAINED, executable proof-of-concept (a script or exact command sequence) plus an explicit expected-success assertion — i.e. what observable result proves the vulnerability when the PoC is replayed. Supplying this marks the finding 'validated'; it becomes 'proven' only after a replay reproduces it. Do NOT fabricate: include only a PoC you actually ran."),
 		"evidence_hint_id": idp("Optional: ID of the hint node in this task that corresponds to this vulnerability; its structured traffic_refs are carried over automatically. MUST NOT reference inherited hints or hints for other vulnerabilities"),
 		"traffic_refs": map[string]any{"type": "array", "description": "Optional; for HTTP/HTTPS vulnerabilities, first search and verify one by one that the requests/responses really support the vulnerability conclusion, then fill in the real IDs in reproduction order. For TCP and other non-HTTP vulnerabilities, when nothing was captured, or when no exact record can be found, omit it or pass []; this does not block reporting; you may explain the reason in evidence and provide other verifiable evidence. Do not guess IDs, presume associations from domain/time, or repeat probes just to obtain packets. Roles: baseline normal comparison / proof vulnerability proof / verification additional verification / supporting supporting evidence.",
 			"items": obj(map[string]any{"traffic_id": str("Real traffic ID returned by traffic_search"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("How this traffic supports the vulnerability conclusion")}, "traffic_id")},
 	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var a struct {
 			VulnClass, Name, Severity, Summary, Evidence string
+			PoC                                          string            `json:"poc"`
 			IntentID                                     json.RawMessage   `json:"intent_id"`
 			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
@@ -1253,7 +1285,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if err != nil {
 			return actool.Errorf(err.Error()), nil
 		}
-		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs)}
+		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, PoC: a.PoC, Worker: t.worker, AssetIDs: pidList(a.AssetIDs)}
 		var recorded *db.RecordedFinding
 		if t.findingRecorder != nil {
 			recorded, err = t.findingRecorder.Record(ctx, input, refs)

@@ -76,6 +76,14 @@ const finding: Record<string, StatusMeta> = {
   risk_accepted: { tone: "violet" },
 };
 
+// P0 验证状态(与 finding 处置正交)。proven 用 green(已复现证明);validated 用 blue
+// (有 PoC、待复现);unverified 用 slate(仅叙述证据),刻意比 pending 更弱、不抢眼。
+const validation: Record<string, StatusMeta> = {
+  unverified: { tone: "slate" },
+  validated: { tone: "blue" },
+  proven: { tone: "green" },
+};
+
 const engine: Record<string, StatusMeta> = {
   exploring: { tone: "blue" },
   paused: { tone: "amber" },
@@ -115,6 +123,7 @@ const maps = {
   task,
   severity,
   finding,
+  validation,
   engine,
   goal,
   audit,
