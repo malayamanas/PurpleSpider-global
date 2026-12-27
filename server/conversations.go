@@ -13,10 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	"github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/intercept"
-	"github.com/Autumn-27/PurpleSpider/sidequestion"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	"github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/intercept"
+	"github.com/malayamanas/PurpleSpider-global/sidequestion"
 )
 
 const (

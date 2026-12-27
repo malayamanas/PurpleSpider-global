@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Autumn-27/PurpleSpider/sidequestion"
 	"github.com/google/uuid"
+	"github.com/malayamanas/PurpleSpider-global/sidequestion"
 )
 
 var ErrSideBusy = errors.New("a side question is already being answered in this conversation")

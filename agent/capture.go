@@ -6,12 +6,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/intercept"
-	"github.com/Autumn-27/PurpleSpider/sidequestion"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/intercept"
+	"github.com/malayamanas/PurpleSpider-global/sidequestion"
 )
 
 // captureRun drives one agent turn-to-completion over Session.Prompt and emits a

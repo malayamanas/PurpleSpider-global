@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/guard"
-	"github.com/Autumn-27/PurpleSpider/intercept"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/tool"
+	"github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/guard"
+	"github.com/malayamanas/PurpleSpider-global/intercept"
 )
 
 // Real PostgreSQL + SDK hooks: Worker reviews receive the current call only.

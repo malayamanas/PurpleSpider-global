@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/db"
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 // decodeErrorField pulls the "error" string out of a writeErr JSON body so the

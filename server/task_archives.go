@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	pgdb "github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/traffic"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	pgdb "github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/traffic"
 )
 
 const taskArchivePollInterval = 2 * time.Second

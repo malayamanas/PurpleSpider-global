@@ -14,13 +14,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	pgdb "github.com/Autumn-27/PurpleSpider/db"
-	"github.com/Autumn-27/PurpleSpider/enrich"
-	"github.com/Autumn-27/PurpleSpider/guard"
-	"github.com/Autumn-27/PurpleSpider/intercept"
-	"github.com/Autumn-27/PurpleSpider/traffic"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	pgdb "github.com/malayamanas/PurpleSpider-global/db"
+	"github.com/malayamanas/PurpleSpider-global/enrich"
+	"github.com/malayamanas/PurpleSpider-global/guard"
+	"github.com/malayamanas/PurpleSpider-global/intercept"
+	"github.com/malayamanas/PurpleSpider-global/traffic"
 )
 
 // Task is one engagement: a description + goal + its own exploration store,

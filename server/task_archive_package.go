@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	pgdb "github.com/Autumn-27/PurpleSpider/db"
 	"github.com/klauspost/compress/zstd"
+	pgdb "github.com/malayamanas/PurpleSpider-global/db"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Autumn-27/PurpleSpider/db"
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 // containsCJK reports the first Hangul or Han character in s, if any. The report

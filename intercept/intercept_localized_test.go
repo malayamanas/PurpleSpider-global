@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/Autumn-27/PurpleSpider/config"
+	"github.com/malayamanas/PurpleSpider-global/config"
 )
 
 // hasHangul reports whether s contains any Hangul character.

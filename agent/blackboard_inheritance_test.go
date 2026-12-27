@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/malayamanas/PurpleSpider-global/db"
 )
 
 func callReadJSON(t *testing.T, tool actool.CoreTool, input string) any {

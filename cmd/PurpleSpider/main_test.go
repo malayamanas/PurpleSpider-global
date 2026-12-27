@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
+	"github.com/malayamanas/PurpleSpider-global/agent"
 )
 
 func TestShutdownContextPreservesNamedCause(t *testing.T) {

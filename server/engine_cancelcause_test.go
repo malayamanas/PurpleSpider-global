@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
+	"github.com/malayamanas/PurpleSpider-global/agent"
 )
 
 func TestPauseCancelsWithNamedCause(t *testing.T) {

@@ -16,10 +16,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Autumn-27/PurpleSpider/agent"
-	"github.com/Autumn-27/PurpleSpider/config"
-	"github.com/Autumn-27/PurpleSpider/selfupdate"
-	"github.com/Autumn-27/PurpleSpider/server"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+	"github.com/malayamanas/PurpleSpider-global/config"
+	"github.com/malayamanas/PurpleSpider-global/selfupdate"
+	"github.com/malayamanas/PurpleSpider-global/server"
 )
 
 // version is the build version, injected at release time via
