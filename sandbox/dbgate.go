@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/Autumn-27/PurpleSpider/db"
@@ -82,6 +83,91 @@ func bracketHost(h string) string {
 	return h
 }
 
+// lenientUnescape decodes every valid %XX sequence (and '+' as space) and leaves
+// malformed escapes literal, so a single bad byte cannot make the whole string
+// fail to decode (the fail-open that strict url.QueryUnescape would cause).
+func lenientUnescape(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] == '%' && i+3 <= len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		if s[i] == '+' {
+			b.WriteByte(' ')
+			i++
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+// lenientQueryDecode decodes each &-separated, =-split query component with
+// lenientUnescape so a malformed escape in one parameter cannot shield a block
+// term hidden in another.
+func lenientQueryDecode(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	parts := strings.Split(raw, "&")
+	for i, p := range parts {
+		kv := strings.SplitN(p, "=", 2)
+		for j := range kv {
+			kv[j] = lenientUnescape(kv[j])
+		}
+		parts[i] = strings.Join(kv, "=")
+	}
+	return strings.Join(parts, "&")
+}
+
+// authorityForms returns the host-authority strings to match against. When the
+// request port is absent or the scheme default, BOTH the port-less and
+// explicit-default-port forms are emitted so a block rule written either way
+// still matches; a non-default port is emitted as-is.
+func authorityForms(hostOnly, defPort, port string) []string {
+	if port == "" || port == defPort {
+		out := []string{hostOnly}
+		if defPort != "" {
+			out = append(out, hostOnly+":"+defPort)
+		}
+		return out
+	}
+	return []string{hostOnly + ":" + port}
+}
+
+// pathForms returns the cleaned path in both its decoded and canonically
+// re-encoded forms, each with and without a trailing slash (for non-root paths),
+// so a block rule matches regardless of how its pattern is written.
+func pathForms(cleanPath string) []string {
+	decoded := cleanPath
+	encoded := (&url.URL{Path: cleanPath}).EscapedPath()
+	set := map[string]bool{}
+	var out []string
+	addP := func(p string) {
+		if p != "" && !set[p] {
+			set[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, p := range []string{decoded, encoded} {
+		addP(p)
+		if p != "/" {
+			if strings.HasSuffix(p, "/") {
+				addP(strings.TrimRight(p, "/"))
+			} else {
+				addP(p + "/")
+			}
+		}
+	}
+	return out
+}
+
 // blockURLCandidates returns normalized variants of rawURL for blocklist
 // matching, so encoding tricks (userinfo, fragment, percent-encoding, dot
 // segments, duplicate slashes, trailing query, default-port presence/absence)
@@ -107,49 +193,36 @@ func blockURLCandidates(rawURL string) []string {
 	}
 	u.User = nil
 
-	// Fully decoded path (NOT re-encoded through URL.String()), dot-segment and
-	// duplicate-slash normalized, with trailing slash preserved.
+	// Fully decoded path, dot-segment and duplicate-slash normalized.
 	decPath := u.Path
 	if dec, err := url.PathUnescape(u.EscapedPath()); err == nil {
 		decPath = dec
 	}
 	cleanPath := path.Clean("/" + strings.TrimLeft(decPath, "/"))
-	if strings.HasSuffix(decPath, "/") && cleanPath != "/" && !strings.HasSuffix(cleanPath, "/") {
-		cleanPath += "/"
-	}
 
-	// Decoded query, in addition to the raw one.
-	decQuery := u.RawQuery
-	if dq, err := url.QueryUnescape(u.RawQuery); err == nil {
-		decQuery = dq
+	// Query forms: none, raw, and leniently-decoded (so a malformed escape in one
+	// parameter cannot shield a block term, without failing the whole decode).
+	queryForms := []string{""}
+	if u.RawQuery != "" {
+		queryForms = append(queryForms, "?"+u.RawQuery)
+		if dq := lenientQueryDecode(u.RawQuery); dq != "" && dq != u.RawQuery {
+			queryForms = append(queryForms, "?"+dq)
+		}
 	}
 
 	scheme := strings.ToLower(u.Scheme)
 	defPort := defaultPortFor(scheme)
 	hostOnly := bracketHost(u.Hostname())
 
-	// Authorities to emit: when the port is absent or the scheme default, emit
-	// BOTH the port-less and explicit-default-port forms so a block rule written
-	// either way still matches; otherwise just the explicit non-default port.
-	var auths []string
-	switch port := u.Port(); {
-	case port == "" || port == defPort:
-		auths = append(auths, hostOnly)
-		if defPort != "" {
-			auths = append(auths, hostOnly+":"+defPort)
-		}
-	default:
-		auths = append(auths, hostOnly+":"+port)
-	}
-
-	for _, a := range auths {
+	// Product of {authority forms} × {path forms} × {query forms}. Every extra
+	// candidate can only ADD a block match, so the rich set is strictly
+	// fail-closed.
+	for _, a := range authorityForms(hostOnly, defPort, u.Port()) {
 		base := scheme + "://" + a
-		add(base + cleanPath)
-		if u.RawQuery != "" {
-			add(base + cleanPath + "?" + u.RawQuery)
-		}
-		if decQuery != "" && decQuery != u.RawQuery {
-			add(base + cleanPath + "?" + decQuery)
+		for _, p := range pathForms(cleanPath) {
+			for _, q := range queryForms {
+				add(base + p + q)
+			}
 		}
 	}
 	return out

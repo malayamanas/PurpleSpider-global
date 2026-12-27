@@ -106,9 +106,22 @@ just prompt-level." So P3 is split:
   - *Encoding differential (MEDIUM):* block candidates now include the **fully
     decoded** path (not re-encoded via `URL.String()`) and a percent-decoded
     query, and preserve a trailing slash.
+- **Security hardening round 4 (automated review, addressed before merge):**
+  All three were URL-string matching in `blockURLCandidates` — the same class as
+  rounds 2–3. (The user chose to keep URL matching at this layer and continue
+  hardening round-by-round rather than drop it; tradeoff surfaced and recorded.)
+  - *Percent-encoded rule patterns (MEDIUM):* block candidates now emit each path
+    in **both** its decoded and canonically re-encoded form.
+  - *Trailing slash (MEDIUM):* every non-root path is emitted **both** with and
+    without a trailing slash, regardless of request form.
+  - *Query fail-open (MEDIUM):* replaced strict `url.QueryUnescape` (which
+    returns nothing usable on a single malformed escape) with **lenient
+    per-component** decoding — each `&`/`=` component decoded independently,
+    malformed `%XX` left literal.
+  These candidates are strictly additive: more block matches can only deny.
 - **Verification (2026-12-27):**
   - `go vet ./sandbox/` → clean.
-  - `go test ./sandbox/ -count=1 -v` → **21/21 PASS** (10 original + 11 added across three hardening rounds).
+  - `go test ./sandbox/ -count=1 -v` → **24/24 PASS** (10 original + 14 added across four hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
 ### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)

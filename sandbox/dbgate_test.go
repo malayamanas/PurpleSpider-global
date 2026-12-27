@@ -156,6 +156,42 @@ func TestScopeGateURLBlockEncodingNormalized(t *testing.T) {
 	}
 }
 
+func TestScopeGateURLBlockEncodedRulePattern(t *testing.T) {
+	// A canonically percent-encoded block rule must match a decoded request, and
+	// a decoded rule must match an encoded request (both forms are emitted).
+	encRule := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/a%20b", "")}, nil)
+	if d := encRule.Check("app.example", 80, "http://app.example/a b"); d.Allowed {
+		t.Errorf("encoded block rule should match a decoded request")
+	}
+	decRule := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/a b", "")}, nil)
+	if d := decRule.Check("app.example", 80, "http://app.example/a%20b"); d.Allowed {
+		t.Errorf("decoded block rule should match an encoded request")
+	}
+}
+
+func TestScopeGateURLBlockTrailingSlash(t *testing.T) {
+	// A block rule written with or without a trailing slash must match a request
+	// written the other way.
+	slashRule := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/dir/", "")}, nil)
+	if d := slashRule.Check("app.example", 80, "http://app.example/dir"); d.Allowed {
+		t.Errorf("trailing-slash rule should match a slash-less request")
+	}
+	noSlashRule := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/dir", "")}, nil)
+	if d := noSlashRule.Check("app.example", 80, "http://app.example/dir/"); d.Allowed {
+		t.Errorf("slash-less rule should match a trailing-slash request")
+	}
+}
+
+func TestScopeGateURLBlockMalformedQueryLenient(t *testing.T) {
+	// A malformed escape in one query parameter must not shield a block term
+	// hidden (encoded) in another: %73ecret -> "secret", while bad=%ZZ stays
+	// literal instead of failing the whole decode.
+	g := NewScopeGate([]db.AssetInterceptRule{rule("fuzzy_url", "secret", "")}, nil)
+	if d := g.Check("app.example", 80, "http://app.example/?q=%73ecret&bad=%ZZ"); d.Allowed {
+		t.Errorf("lenient per-component decode should expose the encoded block term")
+	}
+}
+
 func TestScopeGateUnspecifiedDenied(t *testing.T) {
 	g := NewScopeGate(nil, nil).(*scopeRuleGate)
 	if d := g.Check("0.0.0.0", 80, ""); d.Allowed {
