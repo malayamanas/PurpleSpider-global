@@ -4,7 +4,6 @@ import (
 	"net"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 
 	"github.com/Autumn-27/PurpleSpider/db"
@@ -18,16 +17,23 @@ import (
 // Block and allow are evaluated in SEPARATE passes with different inputs, and
 // this asymmetry is deliberate and security-critical:
 //
-//   - ALLOW is matched against the canonical host / IP ONLY — never the
-//     free-form request URL. Letting attacker-controlled URL text (path, query,
-//     userinfo, fragment) satisfy an allowlist would be an authorization
-//     bypass: e.g. http://evil/?x=in-scope.example must not be authorized by a
-//     fuzzy_url allow rule mentioning in-scope.example. URL-scoped *allow* rules
-//     are therefore not honored by the egress proxy (host/IP/domain/CIDR allow
-//     rules are); this fails closed.
+//   - ALLOW is matched against the canonical host / IP ONLY — never any URL,
+//     not even one synthesized from the host. Feeding a URL to the substring
+//     matcher is an authorization-bypass surface in two ways: attacker URL text
+//     (http://evil/?x=in-scope) could satisfy a fuzzy_url allow rule, and even a
+//     host-anchored synthesized URL lets a crafted suffix host
+//     (in-scope.example.evil.com) substring-match a fuzzy_url allow rule. So
+//     URL-typed *allow* rules are NOT honored for egress — only
+//     domain/ip/cidr allow rules are. If a task's allowlist contains only
+//     URL-typed rules, egress is DENIED (fail closed), never opened.
 //   - BLOCK is matched against the host / IP AND normalized URL variants, so a
 //     block rule bites even through encoding tricks. This fails closed too:
 //     more ways to match a blocklist can only deny, never authorize.
+//
+// Host matching uses db's existing semantics unchanged, including the substring
+// behavior of fuzzy_domain/fuzzy_ip rules — identical to the prompt layer, so
+// the two layers never disagree. Operators who need strict host boundaries use
+// exact_domain / cidr rules, exactly as at the prompt layer.
 type scopeRuleGate struct {
 	block []db.AssetInterceptRule
 	allow []db.AssetInterceptRule
@@ -57,90 +63,116 @@ func hostCandidates(host string) (domains, ips []string) {
 	return []string{host}, nil
 }
 
+// defaultPortFor returns the default TCP port string for a scheme, or "".
+func defaultPortFor(scheme string) string {
+	switch strings.ToLower(scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}
+
+// bracketHost wraps an IPv6 literal in [] for use in a URL authority.
+func bracketHost(h string) string {
+	if strings.Contains(h, ":") {
+		return "[" + h + "]"
+	}
+	return h
+}
+
 // blockURLCandidates returns normalized variants of rawURL for blocklist
 // matching, so encoding tricks (userinfo, fragment, percent-encoding, dot
-// segments, duplicate slashes, trailing query) cannot slip a URL past a block
-// rule. Returns nil when rawURL is empty.
+// segments, duplicate slashes, trailing query, default-port presence/absence)
+// cannot slip a URL past a block rule. Every candidate can only ADD a match, so
+// a rich candidate set is strictly fail-closed. Returns nil when rawURL is "".
 func blockURLCandidates(rawURL string) []string {
 	if rawURL == "" {
 		return nil
 	}
 	seen := map[string]bool{}
-	add := func(s string) []string {
+	var out []string
+	add := func(s string) {
 		if s != "" && !seen[s] {
 			seen[s] = true
-			return []string{s}
+			out = append(out, s)
 		}
-		return nil
 	}
-	out := add(rawURL)
+	add(rawURL)
 
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return out
 	}
 	u.User = nil
-	u.Fragment = ""
-	u.RawFragment = ""
-	if decoded, err := url.PathUnescape(u.EscapedPath()); err == nil {
-		u.Path = decoded
-	}
-	u.Path = path.Clean("/" + strings.TrimLeft(u.Path, "/"))
-	u.RawPath = "" // force String() to re-encode from the cleaned, decoded Path
 
-	out = append(out, add(u.String())...)
-	noQuery := *u
-	noQuery.RawQuery = ""
-	out = append(out, add(noQuery.String())...)
-	return out
-}
+	// Fully decoded path (NOT re-encoded through URL.String()), dot-segment and
+	// duplicate-slash normalized, with trailing slash preserved.
+	decPath := u.Path
+	if dec, err := url.PathUnescape(u.EscapedPath()); err == nil {
+		decPath = dec
+	}
+	cleanPath := path.Clean("/" + strings.TrimLeft(decPath, "/"))
+	if strings.HasSuffix(decPath, "/") && cleanPath != "/" && !strings.HasSuffix(cleanPath, "/") {
+		cleanPath += "/"
+	}
 
-// allowURLCandidates synthesizes host-anchored URLs from the ALREADY-CANONICAL
-// host and port — never from the attacker-supplied request URL — so a URL-typed
-// allow rule (e.g. fuzzy_url naming a host) can match the real target without
-// attacker-controlled path/query/userinfo ever entering the allow decision.
-func allowURLCandidates(scheme, host string, port int) []string {
-	if host == "" {
-		return nil
+	// Decoded query, in addition to the raw one.
+	decQuery := u.RawQuery
+	if dq, err := url.QueryUnescape(u.RawQuery); err == nil {
+		decQuery = dq
 	}
-	if scheme != "https" {
-		scheme = "http"
+
+	scheme := strings.ToLower(u.Scheme)
+	defPort := defaultPortFor(scheme)
+	hostOnly := bracketHost(u.Hostname())
+
+	// Authorities to emit: when the port is absent or the scheme default, emit
+	// BOTH the port-less and explicit-default-port forms so a block rule written
+	// either way still matches; otherwise just the explicit non-default port.
+	var auths []string
+	switch port := u.Port(); {
+	case port == "" || port == defPort:
+		auths = append(auths, hostOnly)
+		if defPort != "" {
+			auths = append(auths, hostOnly+":"+defPort)
+		}
+	default:
+		auths = append(auths, hostOnly+":"+port)
 	}
-	hp := host
-	if strings.Contains(host, ":") { // IPv6 literal
-		hp = "[" + host + "]"
-	}
-	out := []string{scheme + "://" + hp + "/"}
-	if port > 0 {
-		out = append(out, scheme+"://"+net.JoinHostPort(host, strconv.Itoa(port))+"/")
+
+	for _, a := range auths {
+		base := scheme + "://" + a
+		add(base + cleanPath)
+		if u.RawQuery != "" {
+			add(base + cleanPath + "?" + u.RawQuery)
+		}
+		if decQuery != "" && decQuery != u.RawQuery {
+			add(base + cleanPath + "?" + decQuery)
+		}
 	}
 	return out
 }
 
 // Check denies if any block rule matches (host/IP or normalized request URL),
-// otherwise applies the allowlist to the host/IP and a host-anchored synthesized
-// URL only. rawURL is the full request URL on the plain-HTTP path, a synthesized
-// https://host[:port]/ on CONNECT, or "" if unavailable.
-func (g *scopeRuleGate) Check(host string, port int, rawURL string) Decision {
+// otherwise applies the allowlist to the host/IP ONLY (never a URL — see the
+// type comment). rawURL is the full request URL on the plain-HTTP path, a
+// synthesized https://host[:port]/ on CONNECT, or "" if unavailable.
+func (g *scopeRuleGate) Check(host string, _ int, rawURL string) Decision {
 	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
 		return Decision{Allowed: false, Reason: "unspecified address is not a valid target"}
 	}
 	domains, ips := hostCandidates(host)
 
-	// Block pass: host/IP + normalized request-URL variants (attacker-influenced
-	// input only widens what the blocklist catches — fail-closed). allow=nil so
-	// this denies only on a block match.
+	// Block pass: host/IP + normalized request-URL variants. allow=nil so this
+	// denies only on a block match.
 	if d := db.EvaluateAssetGate(g.block, nil, domains, ips, blockURLCandidates(rawURL)); !d.Allowed {
 		return Decision{Allowed: false, Reason: d.Reason}
 	}
-	// Allow pass: host/IP + host-anchored synthesized URLs ONLY (never the
-	// free-form request URL). block=nil so this denies only when an allowlist
-	// exists and the target matches none.
-	scheme := "http"
-	if strings.HasPrefix(strings.ToLower(rawURL), "https://") {
-		scheme = "https"
-	}
-	d := db.EvaluateAssetGate(nil, g.allow, domains, ips, allowURLCandidates(scheme, host, port))
+	// Allow pass: host/IP ONLY (no URL candidates). block=nil so this denies
+	// only when an allowlist exists and the host/IP matches none.
+	d := db.EvaluateAssetGate(nil, g.allow, domains, ips, nil)
 	return Decision{Allowed: d.Allowed, Reason: d.Reason}
 }
 

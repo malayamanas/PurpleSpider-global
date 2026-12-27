@@ -73,10 +73,10 @@ func TestScopeGateURLBlockRuleMatches(t *testing.T) {
 }
 
 func TestScopeGateAllowlistNotBypassedByURL(t *testing.T) {
-	// The allowlist authorizes only in-scope.example. A request to an
-	// out-of-scope host whose URL merely *mentions* the allowed host (query,
+	// The allowlist authorizes only in-scope.example (a host rule). A request to
+	// an out-of-scope host whose URL merely *mentions* the allowed host (query,
 	// path, userinfo) must NOT be authorized.
-	allow := []db.AssetInterceptRule{rule("fuzzy_url", "in-scope.example", "allow")}
+	allow := []db.AssetInterceptRule{rule("exact_domain", "in-scope.example", "allow")}
 	g := NewScopeGate(nil, allow)
 
 	bypass := []string{
@@ -89,9 +89,42 @@ func TestScopeGateAllowlistNotBypassedByURL(t *testing.T) {
 			t.Errorf("URL %q must not authorize out-of-scope host evil.example", raw)
 		}
 	}
-	// The genuinely in-scope host is still allowed.
+	// The genuinely in-scope host is still allowed by the host rule.
 	if d := g.Check("in-scope.example", 443, "https://in-scope.example/"); !d.Allowed {
 		t.Errorf("in-scope host should be allowed, got %+v", d)
+	}
+}
+
+func TestScopeGateURLAllowRuleFailsClosed(t *testing.T) {
+	// A URL-typed ALLOW rule is not honored for egress: it must not authorize —
+	// not even the host it names (no synthesized-URL substring matching), and
+	// certainly not a crafted suffix host. The allowlist being present means
+	// non-matching targets are denied (fail closed).
+	allow := []db.AssetInterceptRule{rule("fuzzy_url", "in-scope.example", "allow")}
+	g := NewScopeGate(nil, allow)
+
+	for _, host := range []string{"in-scope.example", "in-scope.example.evil.com", "evil.com"} {
+		if d := g.Check(host, 443, "https://"+host+"/"); d.Allowed {
+			t.Errorf("url-typed allow rule must not authorize %q (fail closed), got allowed", host)
+		}
+	}
+}
+
+func TestScopeGateExactURLBlockDefaultPort(t *testing.T) {
+	// Default-port handling must not create a block-rule mismatch: a port-less
+	// exact_url block rule must match a request carrying the explicit default
+	// port, and vice versa.
+	portless := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example/path", "")}, nil)
+	if d := portless.Check("app.example", 80, "http://app.example:80/path"); d.Allowed {
+		t.Errorf("port-less block rule should match explicit-:80 request")
+	}
+	explicit := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "http://app.example:80/path", "")}, nil)
+	if d := explicit.Check("app.example", 80, "http://app.example/path"); d.Allowed {
+		t.Errorf("explicit-:80 block rule should match port-less request")
+	}
+	httpsRule := NewScopeGate([]db.AssetInterceptRule{rule("exact_url", "https://app.example/path", "")}, nil)
+	if d := httpsRule.Check("app.example", 443, "https://app.example:443/path"); d.Allowed {
+		t.Errorf("port-less https block rule should match explicit-:443 request")
 	}
 }
 

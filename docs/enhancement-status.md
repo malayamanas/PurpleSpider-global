@@ -91,9 +91,24 @@ just prompt-level." So P3 is split:
     segments and duplicate slashes, drops the query.
   - *Unbracketed IPv6 (MEDIUM):* outbound host always built with
     `net.JoinHostPort` (brackets IPv6).
+- **Security hardening round 3 (automated review, addressed before merge):**
+  - *Allowlist substring bypass via synthesized URL (MEDIUM, self-introduced by
+    round 2):* the round-2 "host-anchored synthesized allow URL" still used the
+    substring matcher, so a crafted suffix host (`in-scope.example.evil.com`)
+    could satisfy a `fuzzy_url` allow rule. **Reverted** — the allow pass now
+    matches host/IP **only**, never any URL. URL-typed *allow* rules are not
+    honored for egress (fail closed, documented); host matching stays identical
+    to db's prompt-layer semantics (no divergent custom logic).
+  - *Default-port block regression (HIGH):* forcing an explicit `:80`/`:443`
+    into the match URL made port-less `exact_url` block rules miss.
+    `blockURLCandidates` now emits **both** port-less and explicit-default-port
+    forms (and non-default ports as-is).
+  - *Encoding differential (MEDIUM):* block candidates now include the **fully
+    decoded** path (not re-encoded via `URL.String()`) and a percent-decoded
+    query, and preserve a trailing slash.
 - **Verification (2026-12-27):**
   - `go vet ./sandbox/` → clean.
-  - `go test ./sandbox/ -count=1 -v` → **19/19 PASS** (10 original + 9 added across both hardening rounds).
+  - `go test ./sandbox/ -count=1 -v` → **21/21 PASS** (10 original + 11 added across three hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
 ### P3b — Per-run container isolation + wiring — ☐ REMAINING (tracked, next review)
