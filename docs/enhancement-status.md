@@ -15,7 +15,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | ID | Initiative | Status | Branch / PR |
 |----|------------|--------|-------------|
 | P3 | Per-run sandbox + egress control | ◐ P3a egress allowlist proxy ☑ MERGED (PR #3, 7 security rounds); P3b container isolation + wiring remaining | [PR #3](https://github.com/malayamanas/PurpleSpider-global/pull/3) merged → `main` `07e17f6` |
-| P0 | Finding validation & "Proven" status | ☐ | — |
+| P0 | Finding validation & "Proven" status | ☑ core (schema + validated/proven axis + PoC emit + overclaim warn + badge) on `feat/p0-finding-validation`; replay via existing retest engine | `feat/p0-finding-validation` |
 | P4 | "Copy for Agent" remediation hand-off | ☐ | — |
 | P1 | Grey-box source-code ingestion | ☐ | — |
 | P2 | Per-role test users → authZ matrix | ☐ | — |
@@ -177,6 +177,75 @@ are environment-dependent (Colima only shares `$HOME`). Planned sub-steps:
 - [ ] Route `EgressEvent`s into the activity/command log for the UI.
 - [ ] Per-task ephemeral container for tool exec + PoC replay (enabler for P0),
       with teardown on completion.
+
+---
+
+## P0 — Finding validation & "Proven" status — ☑ CORE DONE (branch `feat/p0-finding-validation`, 2026-12-28)
+
+**Why:** OpenHack's headline trust feature, and it fixes the real overclaim defect
+(a low-severity finding summarised as a confirmed bypass). A finding must not read as
+"confirmed" unless a PoC actually reproduced it.
+
+**Design decision (recorded to prevent drift):** two operator forks were put to the
+user before coding, and shaped the implementation:
+1. *Overclaim gate strength* → **soft (warn + annotate)**, not a hard block. `prove_goal`
+   still marks the goal met, but when the evidence is a finding that is not `proven` it
+   appends an explicit overclaim-guard warning telling the agent to attach a PoC and run
+   a replay. Non-blocking, so no existing task stalls.
+2. *Replay executor* → **reuse the existing finding-retest engine**, not a new
+   worker-inline replayer (which would want P3b's sandbox). A retest already re-runs a
+   finding against the live target; a `reproduced` verdict is exactly the "proven" signal.
+
+This folds the plan's named `submit_poc` / `validate_finding` tools into reality's
+existing surfaces rather than adding parallel ones: the PoC is emitted at report time
+(`report_finding`'s new `poc` field) and validated by the existing retest. The
+`validation` axis is **orthogonal** to the triage `status` — status is human
+disposition, validation is "did a PoC reproduce it".
+
+**What shipped:**
+- **Schema (`db/schema.sql`):** `findings` gains `validation` (`unverified|validated|
+  proven`, default `unverified`), `validated_at`, `poc`, `replay_evidence`, plus an
+  `idx_findings_validation` index. Added to both `CREATE TABLE` and idempotent `ALTER`s.
+- **`db/findings.go`:** `ValidationUnverified/Validated/Proven` + `ValidFindingValidation`;
+  `DBFinding`/`FindingMeta` fields; `validation`+`validated_at` added to `findingSelectCols`
+  (+ all three scanners: `scanFindings`, `GetFinding`, `ListFindingsForExport`); new
+  `SetFindingPoCByNodeID` (unverified→validated, never downgrades proven), `MarkFindingProven`
+  (+ `markFindingProvenTx`), `FindingValidationByNodeID`.
+- **`db/finding_traffic.go`:** `RecordFindingInput.PoC` threaded into the insert; a PoC at
+  report time records the finding as `validated`.
+- **`db/finding_retests.go`:** `FinishFindingRetest` now, on a `reproduced` verdict, lifts the
+  finding to `proven` + stamps `validated_at` + stores the retest conclusion/evidence as
+  `replay_evidence` — symmetric to the pre-existing `fixed`→status path. Triage status is
+  left untouched (orthogonal axis).
+- **`agent/tools.go`:** `report_finding` gains an optional `poc` param; `prove_goal` appends
+  the overclaim warning via `proveValidationWarning` / pure `validationWarningText`.
+- **Surfacing:** `server/dto.go` emits `validation`/`validated_at` (+ `poc`/`replay_evidence`
+  on the detail endpoint); `web` gets a `validation` status domain + `Validated`/`Proven`
+  badge (findings table + detail header) and PoC / replay-evidence cards on the detail page;
+  i18n labels added to all five locales.
+
+**Acceptance criteria & evidence (all tests green on a clean Postgres):**
+- [x] Finding reported without a PoC is `unverified`; with a PoC is `validated` — `db.TestRecordFindingValidationFromPoC`.
+- [x] `SetFindingPoCByNodeID` lifts unverified→validated and never downgrades a proven finding — `db.TestSetFindingPoCByNodeID`.
+- [x] `MarkFindingProven` sets proven + `validated_at`, persists replay evidence, and empty replay evidence keeps the prior capture — `db.TestMarkFindingProven`.
+- [x] A `reproduced` retest marks the finding `proven` (+ replay evidence); `fixed`/`inconclusive`/non-completed do not — `db.TestRetestReproducedMarksProven`.
+- [x] The pre-existing retest `fixed`→status contract still holds (no regression) — `db.TestRetestFixedTriageOnlyAfterSuccessfulCompletion`.
+- [x] Overclaim warning fires for unverified/validated, is silent for proven/unknown, names the node — `agent.TestValidationWarningText`.
+- [x] `ValidFindingValidation` whitelist — `db.TestValidFindingValidation`.
+
+**Verification (2026-12-28):** `go build ./...` = 0; `go vet ./...` = 0. Per-package on a
+*clean* Postgres (DB tests are environment-gated, so a throwaway `postgres:16` container was
+stood up): `./db` ✓, `./agent` ✓, `./server` ✓ (each run alone — running all packages against
+one shared DB produces cross-package state-pollution failures in tests unrelated to findings,
+e.g. seed-translation deltas and TempDir `RemoveAll` races; none reference findings/validation
+and each package is green in its own clean-DB run). Frontend: `tsc --noEmit` = 0, `biome check`
+= 0 (pre-existing `any` warnings only), `check:i18n` all locales match.
+
+**Deferred (explicitly out of this core slice):**
+- Worker-inline automated PoC replay / self-validation (the P3b-dependent path the user
+  deferred): the agent emits the PoC; reproduction currently runs through the retest engine.
+- Gating the *manual* `confirmed` triage status on `proven` (server/UI triage concern);
+  the agent overclaim path (`prove_goal`) is the one this slice guards.
 
 ---
 

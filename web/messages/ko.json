@@ -222,6 +222,11 @@
       "resolved": "처리됨",
       "risk_accepted": "위험 수용"
     },
+    "validation": {
+      "unverified": "미검증",
+      "validated": "검증됨",
+      "proven": "입증됨"
+    },
     "goal": {
       "abandoned": "포기",
       "met": "달성",
@@ -1442,6 +1447,9 @@
       "summaryEmpty": "(요약 없음)",
       "evidence": "증거 / PoC",
       "evidenceEmpty": "(증거 없음)",
+      "poc": "개념 증명 PoC",
+      "pocCopied": "PoC 복사됨",
+      "replayEvidence": "재현 증거",
       "reportStale": "트래픽 증거가 변경되어 상세 보고서를 갱신해야 합니다.",
       "statusTitle": "상태",
       "fieldId": "취약점 ID",

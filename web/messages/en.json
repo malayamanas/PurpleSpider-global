@@ -222,6 +222,11 @@
       "resolved": "Resolved",
       "risk_accepted": "Risk accepted"
     },
+    "validation": {
+      "unverified": "Unverified",
+      "validated": "Validated",
+      "proven": "Proven"
+    },
     "goal": {
       "abandoned": "Abandoned",
       "met": "Met",
@@ -1442,6 +1447,9 @@
       "summaryEmpty": "(No summary)",
       "evidence": "Evidence / PoC",
       "evidenceEmpty": "(No evidence)",
+      "poc": "Proof of concept",
+      "pocCopied": "PoC copied",
+      "replayEvidence": "Replay evidence",
       "reportStale": "Traffic evidence changed, so the detailed report needs to be regenerated.",
       "statusTitle": "Status",
       "fieldId": "Vulnerability ID",

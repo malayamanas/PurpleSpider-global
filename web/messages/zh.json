@@ -222,6 +222,11 @@
       "resolved": "已处理",
       "risk_accepted": "风险接受"
     },
+    "validation": {
+      "unverified": "未验证",
+      "validated": "已验证",
+      "proven": "已证明"
+    },
     "goal": {
       "abandoned": "已放弃",
       "met": "已达成",
@@ -1442,6 +1447,9 @@
       "summaryEmpty": "（无摘要）",
       "evidence": "证据 / PoC",
       "evidenceEmpty": "（无证据）",
+      "poc": "概念验证 PoC",
+      "pocCopied": "已复制 PoC",
+      "replayEvidence": "复现证据",
       "reportStale": "流量证据已变更，详细报告待更新。",
       "statusTitle": "状态",
       "fieldId": "漏洞 ID",

@@ -222,6 +222,11 @@
       "resolved": "対応済み",
       "risk_accepted": "リスク受容"
     },
+    "validation": {
+      "unverified": "未検証",
+      "validated": "検証済み",
+      "proven": "実証済み"
+    },
     "goal": {
       "abandoned": "断念",
       "met": "達成",
@@ -1442,6 +1447,9 @@
       "summaryEmpty": "(要約なし)",
       "evidence": "証拠 / PoC",
       "evidenceEmpty": "(証拠なし)",
+      "poc": "概念実証 PoC",
+      "pocCopied": "PoC をコピーしました",
+      "replayEvidence": "再現の証拠",
       "reportStale": "トラフィック証拠が変更されたため、詳細レポートの更新が必要です。",
       "statusTitle": "ステータス",
       "fieldId": "脆弱性 ID",

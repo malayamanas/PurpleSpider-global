@@ -1097,14 +1097,26 @@ CREATE TABLE IF NOT EXISTS findings (
     status      TEXT NOT NULL DEFAULT 'pending',
     -- 漏洞详细报告(Markdown)；默认空,仅详情页读取/展示,不进列表接口以免 payload 膨胀。
     report      TEXT NOT NULL DEFAULT '',
+    -- P0 验证状态(与 status 三态处置【正交】)：unverified 未验证 / validated 已附 PoC(未复现)
+    -- / proven 已复现证明。只有 proven 代表"PoC 实际复现过",是 Validated·Proven 徽章与
+    -- overclaim 防护的唯一依据。取值不加 CHECK,与 status 一样由 server 侧白名单校验。
+    validation      TEXT NOT NULL DEFAULT 'unverified',
+    validated_at    TIMESTAMPTZ,                 -- 置为 proven 的时刻；NULL 表示从未证明
+    poc             TEXT NOT NULL DEFAULT '',     -- 自包含可执行 PoC(脚本 + 预期成功断言)；仅详情页读取
+    replay_evidence TEXT NOT NULL DEFAULT '',     -- 复现步骤捕获的请求/响应证据；仅详情页读取
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS name   TEXT NOT NULL DEFAULT '';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS report TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS validation      TEXT NOT NULL DEFAULT 'unverified';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS validated_at    TIMESTAMPTZ;
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS poc             TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS replay_evidence TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_findings_validation ON findings(validation, created_at DESC);
 -- 「按资产」视图靠 asset_ids @> '[<id>]' 反查发现,没有这个 GIN 索引就是全表扫。
 CREATE INDEX IF NOT EXISTS idx_findings_asset_ids ON findings USING GIN(asset_ids jsonb_path_ops);
 

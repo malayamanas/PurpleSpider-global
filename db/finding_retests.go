@@ -236,11 +236,11 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	if err != nil {
 		return err
 	}
-	var finalStatus, verdict string
+	var finalStatus, verdict, retestSummary, retestEvidence string
 	err = tx.QueryRow(`UPDATE finding_retests SET
 	status=CASE WHEN $2='completed' AND verdict='' THEN 'failed' ELSE $2 END,
 	error=CASE WHEN $2='completed' AND verdict='' THEN '`+retestNoConclusionReason+`' ELSE $3 END,
-	finished_at=now() WHERE id=$1 AND status IN ('pending','running') RETURNING status,verdict`, id, status, reason).Scan(&finalStatus, &verdict)
+	finished_at=now() WHERE id=$1 AND status IN ('pending','running') RETURNING status,verdict,summary,evidence`, id, status, reason).Scan(&finalStatus, &verdict, &retestSummary, &retestEvidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // A replay must not overwrite a later manual triage decision.
 	}
@@ -261,7 +261,29 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 			return err
 		}
 	}
+	if finalStatus == "completed" && verdict == "reproduced" {
+		// A reproduced replay is exactly the plan's "proven" signal: a PoC ran against
+		// the target and the vulnerability reproduced. Lift the finding to proven and
+		// carry the retest's own conclusion+evidence as the captured replay evidence.
+		// This leaves the triage Status untouched — proven is an orthogonal trust axis.
+		if _, err := markFindingProvenTx(context.Background(), tx, findingID, retestReplayEvidence(retestSummary, retestEvidence)); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+// retestReplayEvidence folds a reproduced retest's conclusion + evidence into the single
+// replay_evidence text stored on the proven finding. Either part may be empty.
+func retestReplayEvidence(summary, evidence string) string {
+	parts := make([]string, 0, 2)
+	if s := strings.TrimSpace(summary); s != "" {
+		parts = append(parts, s)
+	}
+	if e := strings.TrimSpace(evidence); e != "" {
+		parts = append(parts, e)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func (d *DB) RecoverFindingRetests() error {

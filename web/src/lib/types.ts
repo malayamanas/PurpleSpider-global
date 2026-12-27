@@ -481,6 +481,10 @@ export type FindingStatus =
   | "duplicate"
   | "risk_accepted";
 
+// FindingValidation 是 P0 验证状态,与 status(处置)正交:unverified 未验证 /
+// validated 已附 PoC / proven 已复现证明。只有 proven 代表 PoC 实际复现过。
+export type FindingValidation = "unverified" | "validated" | "proven";
+
 // FindingAsset 是一个漏洞绑定的资产(已在后端预渲染 label)。
 export interface FindingAsset {
   id: string;
@@ -499,6 +503,10 @@ export interface Finding {
   name?: string; // 漏洞名称;为空时展示回退到 vulnclass
   severity: Severity;
   status: FindingStatus;
+  validation?: FindingValidation; // P0 验证状态(与 status 正交);缺省视为 unverified
+  validated_at?: string; // 置为 proven 的时刻(RFC3339);仅 proven 时返回
+  poc?: string; // 自包含可执行 PoC;仅详情接口返回
+  replay_evidence?: string; // 复现捕获的请求/响应证据;仅详情接口返回
   summary: string;
   evidence: string;
   report?: string; // 详细报告(Markdown);仅详情接口返回,列表为空
