@@ -72,7 +72,10 @@ If no role accounts are configured, say so and stop — ask the operator to add 
 - Prefer **read** probes. Only attempt a state-changing request when it is
   necessary to demonstrate the flaw, it is reversible, and the goal/constraints
   permit it. Never run destructive actions to prove access.
-- `authz_probe` only sends the request you give it as each role; it does not
-  perform logins. If a role needs a fresh session, you may use its
-  username/password to log in first (with your HTTP tools), then pass the
-  resulting cookie/token via the probe's `headers` argument.
+- `authz_probe` sends each role's **configured** headers (cookie / token) and is
+  read-only (GET/HEAD/OPTIONS). Its `headers` argument is for shared **non-auth**
+  headers only (Accept, Accept-Language, Accept-Encoding, Content-Type) — auth
+  material and method-override headers there are refused, so you cannot smuggle one
+  role's session onto another's probe. A role's credentials come only from its
+  configured account; if a stored session has expired, note it and ask the operator
+  to refresh that account's headers rather than trying to inject a new one.

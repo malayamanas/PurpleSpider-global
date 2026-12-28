@@ -96,6 +96,43 @@ func TestSameOrigin(t *testing.T) {
 	}
 }
 
+func TestDisallowedExtraHeader(t *testing.T) {
+	// allowlisted headers pass (case / underscore normalised)
+	if _, bad := disallowedExtraHeader(map[string]string{"Accept": "x", "content_type": "y"}); bad {
+		t.Error("allowlisted extra headers should pass")
+	}
+	// any other header is refused, including method-override however spelled
+	for _, h := range []string{"Cookie", "X-HTTP-Method-Override", "x_http_method_override", "X-Role"} {
+		if _, bad := disallowedExtraHeader(map[string]string{h: "v"}); !bad {
+			t.Errorf("extra header %q should be refused", h)
+		}
+	}
+}
+
+func TestRoleHeaderBad(t *testing.T) {
+	// operator role headers may carry auth
+	if roleHeaderBad(map[string]string{"Cookie": "sid=1", "Authorization": "Bearer x"}) {
+		t.Error("auth role headers should be allowed")
+	}
+	// but not method-override, however spelled
+	for _, h := range []string{"X-HTTP-Method-Override", "x_http_method", "X_METHOD_OVERRIDE"} {
+		if !roleHeaderBad(map[string]string{h: "DELETE"}) {
+			t.Errorf("role header %q should be refused", h)
+		}
+	}
+}
+
+func TestMethodOverrideParamNormalize(t *testing.T) {
+	for _, k := range []string{"_method", "_METHOD", "x-http-method-override", "x.method.override", "x method override"} {
+		if !methodOverrideParams[normalizeParamName(k)] {
+			t.Errorf("query param %q should normalise to an override param", k)
+		}
+	}
+	if methodOverrideParams[normalizeParamName("page")] {
+		t.Error("ordinary param should not match")
+	}
+}
+
 func TestAuthzSafeMethod(t *testing.T) {
 	for _, m := range []string{"GET", "HEAD", "OPTIONS"} {
 		if !authzSafeMethod(m) {

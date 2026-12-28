@@ -78,16 +78,26 @@ func (s *Server) authzProbeTool() actool.CoreTool {
 				return actool.Errorf("authz_probe supports only read methods (GET/HEAD/OPTIONS); state-changing probes are not supported"), nil
 			}
 			// Defeat method-override smuggling that would turn a read probe into a
-			// write: reject override headers, a _method query param, and a request body.
-			if hasMethodOverride(a.Headers) {
-				return actool.Errorf("authz_probe: method-override headers are not allowed"), nil
+			// write. Agent-supplied extra headers are ALLOWLISTED (not denylisted) to
+			// a small safe set, so no override header can be set regardless of spelling.
+			if bad, ok := disallowedExtraHeader(a.Headers); ok {
+				return actool.Errorf("authz_probe: header " + bad + " is not allowed (allowed: Accept, Accept-Language, Accept-Encoding, Content-Type)"), nil
 			}
 			if a.Body != "" {
 				return actool.Errorf("authz_probe: a request body is not allowed on a read probe"), nil
 			}
-			if pu, perr := url.Parse(target); perr == nil {
-				if pu.Query().Has("_method") {
-					return actool.Errorf("authz_probe: the _method query parameter is not allowed"), nil
+			// Parse the query strictly and refuse any method-override parameter.
+			pu, perr := url.Parse(target)
+			if perr != nil {
+				return actool.Errorf("authz_probe: bad url"), nil
+			}
+			q, qerr := url.ParseQuery(pu.RawQuery)
+			if qerr != nil {
+				return actool.Errorf("authz_probe: malformed query string"), nil
+			}
+			for k := range q {
+				if methodOverrideParams[normalizeParamName(k)] {
+					return actool.Errorf("authz_probe: a method-override query parameter is not allowed"), nil
 				}
 			}
 			taskID := strconv.FormatInt(ri.TaskID, 10)
@@ -114,7 +124,7 @@ func (s *Server) authzProbeTool() actool.CoreTool {
 					skipped = append(skipped, fmt.Sprintf("%s (origin %q does not match target; credentials not sent)", label, acct.Origin))
 					continue
 				}
-				if hasMethodOverride(acct.Headers) {
+				if roleHeaderBad(acct.Headers) {
 					skipped = append(skipped, fmt.Sprintf("%s (account headers contain a method-override header; refused)", label))
 					continue
 				}
@@ -273,21 +283,56 @@ func sameOrigin(target, accountOrigin string) bool {
 	return effectivePort(ou.Scheme, ou.Port()) == effectivePort(tu.Scheme, tu.Port())
 }
 
-// methodOverrideHeaders are request headers some frameworks honour to override the
-// HTTP method — they would defeat the read-only gate, so authz_probe refuses them.
-var methodOverrideHeaders = []string{"x-http-method-override", "x-http-method", "x-method-override"}
+// allowedExtraHeaders is the small safe set of headers the AGENT may add to every
+// probe. Allowlisting (not denylisting) means no method-override header can be set
+// however it is spelled. Role (operator) headers are separate — see roleHeaderBad.
+var allowedExtraHeaders = map[string]bool{
+	"accept": true, "accept-language": true, "accept-encoding": true, "content-type": true,
+}
 
-// hasMethodOverride reports whether h carries a method-override header (case-insensitive).
-func hasMethodOverride(h map[string]string) bool {
+// normalizeHeaderName lowercases, trims and maps "_" to "-" (some stacks treat
+// underscores and dashes alike), so comparisons can't be dodged by spelling.
+func normalizeHeaderName(k string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(k)), "_", "-")
+}
+
+// disallowedExtraHeader returns the first agent header not on the allowlist.
+func disallowedExtraHeader(h map[string]string) (string, bool) {
 	for k := range h {
-		lk := strings.ToLower(strings.TrimSpace(k))
-		for _, mo := range methodOverrideHeaders {
-			if lk == mo {
-				return true
-			}
+		if !allowedExtraHeaders[normalizeHeaderName(k)] {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+// methodOverrideHeaders are headers some frameworks honour to override the HTTP
+// method. Operator-configured role headers legitimately carry auth (Cookie, …), so
+// they are denylisted (not allowlisted) against these, with name normalisation.
+var methodOverrideHeaders = map[string]bool{
+	"x-http-method-override": true, "x-http-method": true, "x-method-override": true,
+}
+
+// roleHeaderBad reports whether an operator role header is a method-override header.
+func roleHeaderBad(h map[string]string) bool {
+	for k := range h {
+		if methodOverrideHeaders[normalizeHeaderName(k)] {
+			return true
 		}
 	}
 	return false
+}
+
+// methodOverrideParams are query parameters that can override the HTTP method.
+var methodOverrideParams = map[string]bool{
+	"_method": true, "x_http_method_override": true, "x_http_method": true, "x_method_override": true,
+}
+
+// normalizeParamName lowercases and maps ".", " " and "-" to "_" for query keys.
+func normalizeParamName(k string) string {
+	k = strings.ToLower(strings.TrimSpace(k))
+	k = strings.NewReplacer(".", "_", " ", "_", "-", "_").Replace(k)
+	return k
 }
 
 // authzTools are the P2 authorization-matrix worker tools.
