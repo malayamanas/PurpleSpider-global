@@ -41,7 +41,7 @@ type SandboxRunner interface {
 // tools (exact names) and stdio-transport MCP servers (prefix mcp__<server>__).
 // Dropping them closes the exec-bypass; the agent simply does not get them while
 // sandbox_exec is on.
-var SandboxExcludeHostTools func(ctx context.Context) (names []string, prefixes []string)
+var SandboxExcludeHostTools func(ctx context.Context) (names []string, prefixes []string, err error)
 
 // SandboxFor, when set by the server, returns the SandboxRunner for the current
 // run's task if containerized exec is active for it, or nil otherwise. Mirrors the
@@ -78,20 +78,28 @@ func dropToolsByName(tools []actool.CoreTool, drop ...string) []actool.CoreTool 
 // dropToolsByNameOrPrefix removes tools whose Name() is in names or starts with
 // any of prefixes. Used in sandbox mode to drop host-executing tools (custom
 // command/script/shell by exact name; stdio MCP by mcp__<server>__ prefix).
+// Matching is case-insensitive so the lowercase/UPPER drift aliases norma
+// registers for a capitalised tool name (see addToolAliases) are dropped too.
 func dropToolsByNameOrPrefix(tools []actool.CoreTool, names, prefixes []string) []actool.CoreTool {
 	bad := make(map[string]bool, len(names))
 	for _, n := range names {
-		bad[n] = true
+		bad[strings.ToLower(n)] = true
+	}
+	lowPrefixes := make([]string, 0, len(prefixes))
+	for _, p := range prefixes {
+		if p != "" {
+			lowPrefixes = append(lowPrefixes, strings.ToLower(p))
+		}
 	}
 	out := tools[:0:0]
 	for _, t := range tools {
-		n := t.Name()
+		n := strings.ToLower(t.Name())
 		if bad[n] {
 			continue
 		}
 		drop := false
-		for _, p := range prefixes {
-			if p != "" && strings.HasPrefix(n, p) {
+		for _, p := range lowPrefixes {
+			if strings.HasPrefix(n, p) {
 				drop = true
 				break
 			}

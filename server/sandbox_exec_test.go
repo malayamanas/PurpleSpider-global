@@ -35,26 +35,35 @@ func TestClassifyHostExecTools(t *testing.T) {
 		{Key: "run_cmd", Kind: "command"},
 		{Key: "run_py", Kind: "script"},
 		{Key: "open_shell", Kind: "shell"},
-		{Key: "call_api", Kind: "http"},          // network, kept
-		{Key: "report_finding", Kind: "builtin"}, // builtin, kept
+		{Key: "call_api", Kind: "http"},                     // http custom egresses host-side → dropped
+		{Key: "future_kind", Kind: "something_new"},         // unknown → dropped (fail-closed)
+		{Key: "report_finding", Kind: "builtin"},            // builtin domain tool → kept
+		{Key: "list_assets", System: true, Kind: "command"}, // system tool → kept
 	}
 	servers := []*db.MCPServer{
-		{Name: "browser", Transport: "stdio"}, // host exec, dropped
-		{Name: "remote", Transport: "http"},   // network, kept
-		{Name: "legacy", Transport: "sse"},    // network, kept
+		{Name: "browser", Transport: "stdio"},    // host exec, dropped
+		{Name: "weird", Transport: "experiment"}, // unknown transport → dropped (fail-closed)
+		{Name: "remote", Transport: "http"},      // network, kept
+		{Name: "legacy", Transport: "sse"},       // network, kept
 	}
 	names, prefixes := classifyHostExecTools(custom, servers)
-	wantNames := map[string]bool{"run_cmd": true, "run_py": true, "open_shell": true}
-	if len(names) != 3 {
-		t.Fatalf("names = %v, want the 3 exec custom tools", names)
+	wantNames := map[string]bool{"run_cmd": true, "run_py": true, "open_shell": true, "call_api": true, "future_kind": true}
+	if len(names) != len(wantNames) {
+		t.Fatalf("names = %v, want %v", names, wantNames)
 	}
 	for _, n := range names {
 		if !wantNames[n] {
-			t.Errorf("unexpected dropped custom tool %q (http/builtin must be kept)", n)
+			t.Errorf("unexpected dropped tool %q (builtin/system must be kept)", n)
 		}
 	}
-	if len(prefixes) != 1 || prefixes[0] != "mcp__browser__" {
-		t.Errorf("prefixes = %v, want only the stdio server", prefixes)
+	wantPrefixes := map[string]bool{"mcp__browser__": true, "mcp__weird__": true}
+	if len(prefixes) != len(wantPrefixes) {
+		t.Fatalf("prefixes = %v, want %v", prefixes, wantPrefixes)
+	}
+	for _, p := range prefixes {
+		if !wantPrefixes[p] {
+			t.Errorf("unexpected dropped MCP prefix %q (http/sse must be kept)", p)
+		}
 	}
 }
 

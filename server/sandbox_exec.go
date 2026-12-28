@@ -43,37 +43,51 @@ func (r sandboxRunner) Exec(ctx context.Context, command string, timeout time.Du
 	return r.sb.Exec(ctx, command, timeout)
 }
 
-// classifyHostExecTools returns the exact tool names (custom command/script/shell
-// tools) and the mcp__<server>__ name-prefixes (stdio-transport MCP servers) that
-// execute on the host and so must be dropped from a sandboxed worker. http custom
-// tools and http/sse MCP are network calls (not host exec) and are kept. Pure, so
-// the classification is unit-testable without a database.
+// classifyHostExecTools returns the tool names and mcp__<server>__ name-prefixes
+// that run OUTSIDE the task sandbox (in the host server process) and so must be
+// dropped from a sandboxed worker. ALLOWLIST, not denylist — anything not known-
+// safe is dropped, so a future unknown custom kind / MCP transport fails closed:
+//   - every operator-defined custom tool (command/script/shell exec AND http
+//     egress — all run host-side) is dropped; only built-in domain tools are kept.
+//   - every MCP server whose transport is not http/sse (i.e. stdio or unknown) is
+//     dropped (stdio execs a host process; unknown is treated as unsafe).
+//
+// Pure → unit-testable without a database.
 func classifyHostExecTools(customTools []*db.Tool, mcpServers []*db.MCPServer) (names, prefixes []string) {
 	for _, t := range customTools {
-		switch t.Kind {
-		case "command", "script", "shell":
-			names = append(names, t.Key)
+		if t.System || t.Kind == "builtin" {
+			continue // built-in domain tool (DB ops, no host egress): keep
 		}
+		names = append(names, t.Key)
 	}
 	for _, m := range mcpServers {
-		if m.Transport == "stdio" {
-			prefixes = append(prefixes, "mcp__"+m.Name+"__")
+		if m.Transport == "http" || m.Transport == "sse" {
+			continue // network transport to a fixed operator endpoint: keep
 		}
+		prefixes = append(prefixes, "mcp__"+m.Name+"__")
 	}
 	return names, prefixes
 }
 
 // sandboxExcludedHostTools computes the host-exec tool denylist from the live tool
-// catalog + MCP transports.
-func (s *Server) sandboxExcludedHostTools() (names, prefixes []string) {
-	customTools, _ := s.m.pg.ListCustomTools()
-	mcpServers, _ := s.m.pg.ListMCP()
-	return classifyHostExecTools(customTools, mcpServers)
+// catalog + MCP transports. It FAILS CLOSED: a catalog read error is returned so
+// the caller refuses to run uncontained rather than proceeding with an empty list.
+func (s *Server) sandboxExcludedHostTools() (names, prefixes []string, err error) {
+	customTools, err := s.m.pg.ListCustomTools()
+	if err != nil {
+		return nil, nil, fmt.Errorf("list custom tools: %w", err)
+	}
+	mcpServers, err := s.m.pg.ListMCP()
+	if err != nil {
+		return nil, nil, fmt.Errorf("list mcp servers: %w", err)
+	}
+	names, prefixes = classifyHostExecTools(customTools, mcpServers)
+	return names, prefixes, nil
 }
 
 // wireSandboxExec installs the agent seams. Called once at construction.
 func (s *Server) wireSandboxExec() {
-	agent.SandboxExcludeHostTools = func(ctx context.Context) ([]string, []string) {
+	agent.SandboxExcludeHostTools = func(ctx context.Context) ([]string, []string, error) {
 		return s.sandboxExcludedHostTools()
 	}
 	agent.SandboxFor = func(ctx context.Context, agentKey string) agent.SandboxRunner {
