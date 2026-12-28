@@ -241,6 +241,17 @@ func TestOpenFailsClosedOnBadIgnoreFile(t *testing.T) {
 	}
 }
 
+// An inverted line range (end before start) must error, not panic on lines[a:b].
+func TestReadFileInvertedRange(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadFile("main.go", 3, 1); err == nil {
+		t.Error("inverted range (start=3,end=1) must return an error, not panic")
+	}
+}
+
 func TestReadFileHonoursAncestorIgnore(t *testing.T) {
 	r, err := Open(buildRepo(t))
 	if err != nil {

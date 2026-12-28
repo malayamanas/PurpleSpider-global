@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -110,6 +111,32 @@ func validateCloneURL(raw string) error {
 	return nil
 }
 
+// cloneHost extracts the hostname from a clone URL (scheme URLs and scp-style
+// git@host:path), for the pre-clone SSRF check. Empty when it cannot be found.
+func cloneHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.Contains(raw, "://") {
+		if u, err := url.Parse(raw); err == nil {
+			return u.Hostname()
+		}
+		return ""
+	}
+	if at := strings.Index(raw, "@"); at >= 0 {
+		rest := raw[at+1:]
+		if c := strings.Index(rest, ":"); c >= 0 {
+			return rest[:c]
+		}
+		return rest
+	}
+	return ""
+}
+
+// isBlockedCloneIP reports whether ip is a link-local address (IPv4 169.254.0.0/16
+// — which includes the 169.254.169.254 cloud-metadata endpoint — or IPv6 fe80::/10).
+func isBlockedCloneIP(ip net.IP) bool {
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
 // Clone shallow-clones a validated git URL into dstDir (which must not already
 // exist) and opens it read-only. Git hooks are disabled, submodules are not
 // fetched, and the local/ext transports are refused, so neither the clone nor a
@@ -133,6 +160,23 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 	}
 	if _, err := os.Stat(dstDir); err == nil {
 		return nil, fmt.Errorf("codescan: clone destination already exists: %s", dstDir)
+	}
+
+	// Best-effort SSRF guard: refuse a host that resolves to a link-local address
+	// (169.254.0.0/16, fe80::/10) — this covers the cloud metadata endpoint
+	// (169.254.169.254) without blocking RFC1918 private ranges, since grey-box
+	// review legitimately targets internal git servers. This is NOT airtight
+	// (DNS rebinding can resolve differently for git's own connect); true
+	// containment is the per-task egress proxy (P3b step 3). Resolution failure is
+	// not fatal here — git will fail to connect anyway.
+	if host := cloneHost(rawURL); host != "" {
+		if ips, lerr := net.LookupIP(host); lerr == nil {
+			for _, ip := range ips {
+				if isBlockedCloneIP(ip) {
+					return nil, fmt.Errorf("codescan: refusing to clone from link-local address %s", ip)
+				}
+			}
+		}
 	}
 
 	cmd := exec.CommandContext(ctx, "git",

@@ -118,6 +118,21 @@ func objSchema(props map[string]any, required ...string) map[string]any {
 	return m
 }
 
+// guardedRun wraps a host-tool run func so a panic becomes a tool error instead of
+// crashing the worker run (a bad tool input must degrade to a message, not abort
+// the process).
+func guardedRun(name string, run func(context.Context, json.RawMessage) (actool.Result, error)) func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+	return func(ctx context.Context, in json.RawMessage, _ *actool.ToolContext) (res actool.Result, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[tool] %s panicked: %v", name, r)
+				res, err = actool.Errorf("internal error in tool "+name), nil
+			}
+		}()
+		return run(ctx, in)
+	}
+}
+
 func roTool(name, desc string, schema map[string]any, run func(context.Context, json.RawMessage) (actool.Result, error)) actool.CoreTool {
 	return actool.Build(actool.Spec{
 		Name: name, Description: desc, Schema: schema,
@@ -126,9 +141,7 @@ func roTool(name, desc string, schema map[string]any, run func(context.Context, 
 		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 			return permission.Allowed()
 		},
-		Run: func(ctx context.Context, in json.RawMessage, _ *actool.ToolContext) (actool.Result, error) {
-			return run(ctx, in)
-		},
+		Run: guardedRun(name, run),
 	})
 }
 
@@ -138,9 +151,7 @@ func wrTool(name, desc string, schema map[string]any, run func(context.Context, 
 		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 			return permission.Allowed()
 		},
-		Run: func(ctx context.Context, in json.RawMessage, _ *actool.ToolContext) (actool.Result, error) {
-			return run(ctx, in)
-		},
+		Run: guardedRun(name, run),
 	})
 }
 
