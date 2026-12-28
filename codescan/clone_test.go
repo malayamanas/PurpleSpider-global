@@ -29,6 +29,10 @@ func TestValidateCloneURL(t *testing.T) {
 		"/local/path", // local paths go through Open, not Clone
 		"ftp://host/x",
 		"https://", // no host
+		// scp-style parser differentials: a ':' before '@', and multiple '@'.
+		"a:b@host:path",
+		"u@h1@h2:path",
+		"nouser-no-colon",
 	}
 	for _, u := range bad {
 		if err := validateCloneURL(u); err == nil {
@@ -90,6 +94,17 @@ func TestCloneHostAndBlockedIP(t *testing.T) {
 	}
 	if !isBlockedCloneIP(nil) {
 		t.Error("isBlockedCloneIP(nil) must fail closed (true)")
+	}
+	// Obfuscated numeric hosts (resolver may accept, our ParseIP doesn't) are rejected.
+	for _, h := range []string{"2852039166", "0x7f.0.0.1", "0xA9FEA9FE"} {
+		if !obfuscatedNumericHost(h) {
+			t.Errorf("obfuscatedNumericHost(%q) = false, want true", h)
+		}
+	}
+	for _, h := range []string{"github.com", "10.0.0.1", "gitlab.internal", "example123.com"} {
+		if obfuscatedNumericHost(h) {
+			t.Errorf("obfuscatedNumericHost(%q) = true, want false", h)
+		}
 	}
 	allowed := []string{"10.0.0.1", "192.168.1.10", "172.16.0.1", "8.8.8.8"}
 	for _, s := range allowed {

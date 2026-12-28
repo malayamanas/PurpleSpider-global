@@ -27,6 +27,10 @@ var cloneAllowedSchemes = map[string]bool{
 // ErrBadCloneURL is returned for a clone URL we refuse before invoking git.
 var ErrBadCloneURL = errors.New("codescan: unsupported or unsafe clone URL")
 
+// scpRe is the strict scp-style form user@host:path — one user with no '@'/':',
+// a DNS host or a [bracketed IPv6] literal, then ':path'.
+var scpRe = regexp.MustCompile(`^[A-Za-z0-9._-]+@([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):.+$`)
+
 // urlCredsRe matches the userinfo of any scheme://userinfo@host URL. The authority
 // body is greedy up to the LAST '@' before a path/space, so a password containing
 // '@' (e.g. p@ss) is still fully redacted — a non-greedy class would stop at the
@@ -91,9 +95,12 @@ func validateCloneURL(raw string) error {
 	if strings.Contains(raw, "::") { // git's "transport::address" form (ext::, etc.)
 		return ErrBadCloneURL
 	}
-	// scp-style: git@github.com:org/repo.git — no scheme, a ":" after a host.
+	// scp-style: user@host:path (no scheme). Enforce a STRICT anchored form so our
+	// host parse cannot differ from git's: exactly one user (no '@' or ':'), one
+	// host (dns name or [ipv6]), then ':path'. This rejects multiple '@', a ':'
+	// before the '@', and other shapes where cloneHost and git would disagree.
 	if !strings.Contains(raw, "://") {
-		if at := strings.Index(raw, "@"); at > 0 && strings.Contains(raw[at:], ":") {
+		if scpRe.MatchString(raw) {
 			return nil // treated as ssh by git
 		}
 		return ErrBadCloneURL
@@ -121,14 +128,42 @@ func cloneHost(raw string) string {
 		}
 		return ""
 	}
-	if at := strings.Index(raw, "@"); at >= 0 {
+	if at := strings.LastIndex(raw, "@"); at >= 0 { // last '@', as git treats the authority
 		rest := raw[at+1:]
 		if c := strings.Index(rest, ":"); c >= 0 {
-			return rest[:c]
+			rest = rest[:c]
 		}
-		return rest
+		return strings.Trim(rest, "[]")
 	}
 	return ""
+}
+
+// obfuscatedNumericHost reports whether host is a non-canonical numeric form that
+// the system resolver may accept as an IP (so git connects there) while our
+// ParseIP-based denylist does not recognise it — a parser differential. It flags a
+// bare decimal integer (e.g. 2852039166 == 169.254.169.254) and 0x-hex labels. A
+// canonical IP literal (ParseIP succeeds) is fine: the resolve step denylists it.
+func obfuscatedNumericHost(host string) bool {
+	h := strings.Trim(host, "[]")
+	if h == "" || net.ParseIP(h) != nil {
+		return false
+	}
+	allDigit := true
+	for _, r := range h {
+		if r < '0' || r > '9' {
+			allDigit = false
+			break
+		}
+	}
+	if allDigit {
+		return true
+	}
+	for _, label := range strings.Split(h, ".") {
+		if strings.HasPrefix(strings.ToLower(label), "0x") {
+			return true
+		}
+	}
+	return false
 }
 
 // cloudMetadataIPs are well-known instance-metadata endpoints that are never a
