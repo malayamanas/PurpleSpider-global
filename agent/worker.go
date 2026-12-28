@@ -289,15 +289,15 @@ func ensureRunDir(base string, taskID, intentID int64) string {
 // cmdOutDir is the SDK large-tool-output spill dir under an agent's run dir.
 func cmdOutDir(dir string) string { return filepath.Join(dir, "cmd-output") }
 
-// sandboxCmdOutDir returns the tool-output spill dir. Normally it lives under the
-// run dir; in sandbox mode the run dir is bind-mounted into the container, so the
-// spill dir is placed OUTSIDE the mount (under <workDir>/cmd-output/...) so a
-// container process cannot read or tamper with captured host-side output.
-func sandboxCmdOutDir(sandboxActive bool, workDir string, taskID, intentID int64, runDir string) string {
-	if !sandboxActive {
-		return cmdOutDir(runDir)
-	}
-	return filepath.Join(workDir, "cmd-output", fmt.Sprintf("%d", taskID), fmt.Sprintf("i%d", intentID))
+// sandboxWorkspace is the ONLY host directory bind-mounted into a task's sandbox
+// container: <workDir>/tasks/<taskID>/sandbox. Keeping the mount to this dedicated
+// subtree means the task's host-managed dirs (runDir, transcripts, cmd-output —
+// all under <workDir>/tasks/<taskID>/i<intentID>/…) are NOT container-reachable, so
+// a sandboxed worker can neither read another agent's captured output nor tamper
+// with host-side spill. It lives under the task dir so existing task cleanup/
+// archival reaps it.
+func sandboxWorkspace(workDir string, taskID int64) string {
+	return filepath.Join(workDir, "tasks", fmt.Sprintf("%d", taskID), "sandbox")
 }
 
 func workerSystem(proxyAddr, caCert, dataDir, runDir string) string {
@@ -403,7 +403,13 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if SandboxFor != nil {
 		if runner := SandboxFor(ctx, "worker"); runner != nil {
 			sandboxActive = true
-			sbxTools, excl := sandboxExecTools(runner, runDir)
+			// The sandbox bind-mounts ONLY <workDir>/tasks/<taskID>/sandbox (not the
+			// whole task dir), so host-managed dirs (transcripts, cmd-output, runDir)
+			// stay outside the container's reach. The agent's file tools + Bash share
+			// this dedicated workspace; the run subdir matches runner.WorkSubdir().
+			sbxWork := filepath.Join(sandboxWorkspace(w.workDir, taskID), runner.WorkSubdir())
+			_ = os.MkdirAll(sbxWork, 0o750)
+			sbxTools, excl := sandboxExecTools(runner, sbxWork)
 			base = append(base, defaultToolsExcept(excl...)...)
 			base = append(base, sbxTools...)
 		}
@@ -499,10 +505,10 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// uncontained execution path alongside the contained Bash.
 		DisableBackgroundTasks: sandboxActive,
 		// large tool output spills to cmd-output/ with a head + pointer (SDK tool.Capture);
-		// full output preserved on disk. 截断上限用 SDK 默认(30000 字符)。
-		// In sandbox mode the spill dir is OUTSIDE the container bind mount so the
-		// container cannot tamper with already-captured output.
-		ToolOutputDir: sandboxCmdOutDir(sandboxActive, w.workDir, taskID, intent.ID, runDir),
+		// full output preserved on disk. 截断上限用 SDK 默认(30000 字符)。 runDir is NOT
+		// bind-mounted into the sandbox (only <taskDir>/sandbox is), so the spill dir
+		// stays out of the container's reach without special-casing it here.
+		ToolOutputDir: cmdOutDir(runDir),
 		Compaction:    compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
 		Todos:         actool.NewTodoStore(),                  // 会话级临时待办（TodoWrite），纯规划用，退出即丢
 		NonStreaming:  w.nonStreaming(),                       // 该 profile 选非流式时走 Provider.Complete

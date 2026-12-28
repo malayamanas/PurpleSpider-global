@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -87,7 +88,13 @@ func (s *Server) ensureTaskSandbox(taskID string) (*sandbox.Sandbox, string) {
 	if proxyTarget == "" {
 		return nil, s.sandboxFail(taskID, "no per-task scope proxy available for egress")
 	}
-	hostDir := filepath.Join(s.m.dir, "tasks", taskID)
+	// Mount ONLY the dedicated sandbox workspace, not the whole task dir, so the
+	// task's host-managed dirs (transcripts, cmd-output, run dirs) are not
+	// container-reachable. Matches agent.sandboxWorkspace.
+	hostDir := filepath.Join(s.m.dir, "tasks", taskID, "sandbox")
+	if err := os.MkdirAll(hostDir, 0o750); err != nil {
+		return nil, s.sandboxFail(taskID, "create sandbox workspace: "+err.Error())
+	}
 
 	sb, err := sandbox.Start(ctx, sandbox.Options{
 		TaskID:      taskID,
