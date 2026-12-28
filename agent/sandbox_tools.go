@@ -153,6 +153,31 @@ func openRegular(root *os.Root, name string) (*os.File, error) {
 	return f, nil
 }
 
+// openRegularForWrite opens name for writing (creating when create) without
+// blocking, and validates the OPENED DESCRIPTOR is a regular file — closing the
+// TOCTOU window a prior path stat would leave. It does NOT truncate; the caller
+// truncates through the returned fd after the check.
+func openRegularForWrite(root *os.Root, name string, create bool) (*os.File, error) {
+	flag := os.O_WRONLY | syscall.O_NONBLOCK
+	if create {
+		flag |= os.O_CREATE
+	}
+	f, err := root.OpenFile(name, flag, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("not a regular file")
+	}
+	return f, nil
+}
+
 // relWithin maps an agent-supplied path to a clean path relative to the run root.
 // Absolute paths and .. are neutralised into the root's namespace.
 func relWithin(p string) string {
@@ -246,19 +271,20 @@ func sandboxWriteTool(mountDir, sub string) actool.CoreTool {
 			}
 			defer root.Close()
 			rel := relWithin(a.FilePath)
-			// Refuse to write over a non-regular file (a container-planted FIFO/
-			// device/socket): O_WRONLY on it could block or misbehave on the host.
-			if fi, statErr := root.Lstat(rel); statErr == nil && !fi.Mode().IsRegular() {
-				return actool.Errorf("write: refusing to write a non-regular file"), nil
-			}
 			if dir := filepath.Dir(rel); dir != "." && dir != "" {
 				_ = root.MkdirAll(dir, 0o755)
 			}
-			f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|syscall.O_NONBLOCK, 0o644)
+			// Validate the opened descriptor (not a prior path stat) is a regular
+			// file, then truncate+write through that same fd — no TOCTOU window and
+			// no block on a container-planted FIFO/device.
+			f, err := openRegularForWrite(root, rel, true)
 			if err != nil {
 				return actool.Errorf("write: " + err.Error()), nil
 			}
 			defer f.Close()
+			if err := f.Truncate(0); err != nil {
+				return actool.Errorf("write: " + err.Error()), nil
+			}
 			if _, err := io.WriteString(f, a.Content); err != nil {
 				return actool.Errorf("write: " + err.Error()), nil
 			}
@@ -291,12 +317,18 @@ func sandboxEditTool(mountDir, sub string) actool.CoreTool {
 			}
 			defer root.Close()
 			rel := relWithin(a.FilePath)
-			f, err := openRegular(root, rel)
+			// One O_RDWR descriptor for both the read and the rewrite, validated as a
+			// regular file — so the file cannot be swapped for a FIFO/device or a
+			// different target between reading and writing (TOCTOU).
+			f, err := root.OpenFile(rel, os.O_RDWR|syscall.O_NONBLOCK, 0)
 			if err != nil {
 				return actool.Errorf("edit: " + err.Error()), nil
 			}
+			defer f.Close()
+			if fi, statErr := f.Stat(); statErr != nil || !fi.Mode().IsRegular() {
+				return actool.Errorf("edit: not a regular file"), nil
+			}
 			data, err := io.ReadAll(io.LimitReader(f, 8<<20))
-			f.Close()
 			if err != nil {
 				return actool.Errorf("edit: " + err.Error()), nil
 			}
@@ -305,12 +337,13 @@ func sandboxEditTool(mountDir, sub string) actool.CoreTool {
 				return actool.Errorf(fmt.Sprintf("edit: old_string must occur exactly once (found %d)", n)), nil
 			}
 			out := strings.Replace(s, a.OldString, a.NewString, 1)
-			wf, err := root.OpenFile(rel, os.O_WRONLY|os.O_TRUNC, 0o644)
-			if err != nil {
+			if err := f.Truncate(0); err != nil {
 				return actool.Errorf("edit: " + err.Error()), nil
 			}
-			defer wf.Close()
-			if _, err := io.WriteString(wf, out); err != nil {
+			if _, err := f.Seek(0, 0); err != nil {
+				return actool.Errorf("edit: " + err.Error()), nil
+			}
+			if _, err := io.WriteString(f, out); err != nil {
 				return actool.Errorf("edit: " + err.Error()), nil
 			}
 			return actool.Text("edited " + rel), nil
