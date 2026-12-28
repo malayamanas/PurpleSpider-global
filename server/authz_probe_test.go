@@ -74,16 +74,20 @@ func TestSameOrigin(t *testing.T) {
 		target, origin string
 		want           bool
 	}{
-		{"https://app.test/x", "", false},                   // empty origin never matches (creds never sent)
-		{"https://app.test/x", "app.test", true},            // bare host matches any scheme/port
-		{"https://app.test/x", "https://app.test", true},    // scheme matches
-		{"https://app.test/x", "http://app.test", false},    // scheme mismatch
-		{"https://app.test/x", "other.test", false},         // host mismatch
-		{"https://app.test:8443/x", "app.test:8443", true},  // port matches
-		{"https://app.test:8443/x", "app.test:9000", false}, // port mismatch
-		{"https://app.test/x", "https://APP.TEST", true},    // host case-insensitive
-		{"https://evil.test/x", "app.test", false},          // exfil target rejected
-		{"not a url", "app.test", false},                    // unparseable target
+		{"https://app.test/x", "", false},                      // empty origin never matches (creds never sent)
+		{"https://app.test/x", "app.test", true},               // bare host defaults to https:443
+		{"https://app.test/x", "https://app.test", true},       // scheme + default port match
+		{"https://app.test/x", "http://app.test", false},       // scheme mismatch
+		{"http://app.test/x", "app.test", false},               // bare host defaults to https, target is http
+		{"https://app.test/x", "other.test", false},            // host mismatch
+		{"https://app.test:8443/x", "app.test:8443", true},     // explicit port matches
+		{"https://app.test:8443/x", "https://app.test", false}, // origin default 443 != target 8443
+		{"https://app.test:8443/x", "app.test:9000", false},    // port mismatch
+		{"https://app.test:443/x", "https://app.test", true},   // explicit 443 == default 443
+		{"https://app.test/x", "https://APP.TEST", true},       // host case-insensitive
+		{"https://evil.test/x", "app.test", false},             // exfil target rejected
+		{"not a url", "app.test", false},                       // unparseable target
+		{"app.test/x", "app.test", false},                      // target without scheme rejected
 	}
 	for _, c := range cases {
 		if got := sameOrigin(c.target, c.origin); got != c.want {

@@ -77,6 +77,19 @@ func (s *Server) authzProbeTool() actool.CoreTool {
 				// action-review/approval flow (a documented follow-up), so refuse it here.
 				return actool.Errorf("authz_probe supports only read methods (GET/HEAD/OPTIONS); state-changing probes are not supported"), nil
 			}
+			// Defeat method-override smuggling that would turn a read probe into a
+			// write: reject override headers, a _method query param, and a request body.
+			if hasMethodOverride(a.Headers) {
+				return actool.Errorf("authz_probe: method-override headers are not allowed"), nil
+			}
+			if a.Body != "" {
+				return actool.Errorf("authz_probe: a request body is not allowed on a read probe"), nil
+			}
+			if pu, perr := url.Parse(target); perr == nil {
+				if pu.Query().Has("_method") {
+					return actool.Errorf("authz_probe: the _method query parameter is not allowed"), nil
+				}
+			}
 			taskID := strconv.FormatInt(ri.TaskID, 10)
 			accounts, err := s.m.pg.ListTaskRoleAccounts(ri.TaskID)
 			if err != nil {
@@ -99,6 +112,10 @@ func (s *Server) authzProbeTool() actool.CoreTool {
 				// the operator's credentials to another host.
 				if !sameOrigin(target, acct.Origin) {
 					skipped = append(skipped, fmt.Sprintf("%s (origin %q does not match target; credentials not sent)", label, acct.Origin))
+					continue
+				}
+				if hasMethodOverride(acct.Headers) {
+					skipped = append(skipped, fmt.Sprintf("%s (account headers contain a method-override header; refused)", label))
 					continue
 				}
 				results = append(results, s.authzOneProbe(ctx, client, method, target, a.Body, a.Headers, label, acct.Headers))
@@ -210,37 +227,67 @@ func authzSafeMethod(m string) bool {
 	return false
 }
 
-// sameOrigin reports whether target is within accountOrigin. accountOrigin may be
-// a full scheme://host[:port] or a bare host[:port]; an empty origin never matches
-// (so an account with no declared origin is never sent its credentials). A bare
-// host matches any scheme/port of that host; a scheme/port in the origin must match.
+// effectivePort returns the port to compare on, defaulting by scheme.
+func effectivePort(scheme, port string) string {
+	if port != "" {
+		return port
+	}
+	switch strings.ToLower(scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	}
+	return ""
+}
+
+// sameOrigin reports whether target is within accountOrigin. Both sides are
+// normalised to (scheme, lowercase host, effective port) and ALL THREE must be
+// equal, so a role's credentials can never be sent to a different scheme or port.
+// accountOrigin may be a full scheme://host[:port] or a bare host[:port]; a bare
+// host defaults to https (port 443). An empty origin never matches (an account
+// with no declared origin is never sent its credentials).
 func sameOrigin(target, accountOrigin string) bool {
 	accountOrigin = strings.TrimSpace(accountOrigin)
 	if accountOrigin == "" {
 		return false
 	}
 	tu, err := url.Parse(strings.TrimSpace(target))
-	if err != nil || tu.Hostname() == "" {
+	if err != nil || tu.Hostname() == "" || tu.Scheme == "" {
 		return false
 	}
 	oRaw := accountOrigin
 	if !strings.Contains(oRaw, "://") {
-		oRaw = "//" + oRaw // parse a bare host[:port] as the authority
+		oRaw = "https://" + oRaw // a bare host[:port] defaults to https
 	}
 	ou, err := url.Parse(oRaw)
 	if err != nil || ou.Hostname() == "" {
 		return false
 	}
-	if !strings.EqualFold(tu.Hostname(), ou.Hostname()) {
+	if !strings.EqualFold(ou.Scheme, tu.Scheme) {
 		return false
 	}
-	if ou.Scheme != "" && !strings.EqualFold(ou.Scheme, tu.Scheme) {
+	if !strings.EqualFold(ou.Hostname(), tu.Hostname()) {
 		return false
 	}
-	if ou.Port() != "" && ou.Port() != tu.Port() {
-		return false
+	return effectivePort(ou.Scheme, ou.Port()) == effectivePort(tu.Scheme, tu.Port())
+}
+
+// methodOverrideHeaders are request headers some frameworks honour to override the
+// HTTP method — they would defeat the read-only gate, so authz_probe refuses them.
+var methodOverrideHeaders = []string{"x-http-method-override", "x-http-method", "x-method-override"}
+
+// hasMethodOverride reports whether h carries a method-override header (case-insensitive).
+func hasMethodOverride(h map[string]string) bool {
+	for k := range h {
+		lk := strings.ToLower(strings.TrimSpace(k))
+		for _, mo := range methodOverrideHeaders {
+			if lk == mo {
+				return true
+			}
+		}
 	}
-	return true
+	return false
 }
 
 // authzTools are the P2 authorization-matrix worker tools.
