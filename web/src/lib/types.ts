@@ -1308,6 +1308,17 @@ export interface AssetInterceptRuleInput {
   enabled: boolean;
 }
 
+// P2 authorization-matrix: a per-task role account the agent replays requests as.
+export interface RoleAccountInput {
+  role: string;
+  origin: string;
+  username: string;
+  email: string;
+  password: string;
+  notes: string;
+  headers: Record<string, string>;
+}
+
 export interface AssetInterceptRule {
   id: number;
   enabled: boolean;

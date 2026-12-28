@@ -1293,6 +1293,26 @@ CREATE TABLE IF NOT EXISTS task_intercept_rules (
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_task_intercept_task ON task_intercept_rules(task_id);
+
+-- P2: per-task role accounts for authorization-matrix testing. Each row is a
+-- {role, username/email, password, notes, headers} the agent replays requests as.
+CREATE TABLE IF NOT EXISTS task_role_accounts (
+    id          BIGSERIAL PRIMARY KEY,
+    task_id     BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    role        TEXT NOT NULL DEFAULT '',
+    username    TEXT NOT NULL DEFAULT '',
+    email       TEXT NOT NULL DEFAULT '',
+    password    TEXT NOT NULL DEFAULT '',
+    notes       TEXT NOT NULL DEFAULT '',
+    -- origin the account's headers/credentials are valid for (scheme://host[:port]
+    -- or a bare host). authz_probe sends a role's headers ONLY to a matching target,
+    -- so a role's session cookie can never be attached to a different origin.
+    origin      TEXT NOT NULL DEFAULT '',
+    headers     JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE task_role_accounts ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_task_role_accounts_task ON task_role_accounts(task_id);
 -- 补旧库(本会话早前建过该表、无 action 列)：加列(带 IF NOT EXISTS)。
 ALTER TABLE task_intercept_rules ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT 'block';
 DROP TRIGGER IF EXISTS trg_task_intercept_rules_upd ON task_intercept_rules;

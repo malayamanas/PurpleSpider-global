@@ -160,6 +160,7 @@ var defaultEnabledTools = []string{
 	"Bash", "WebFetch", "web_search",
 	"shell_open", "shell_send",
 	"Write", "Edit", "MultiEdit",
+	"authz_probe", // P2 authorization-matrix probe (sends requests as each role)
 }
 
 // New creates an Interceptor backed by d. The rule cache is lazy-loaded on

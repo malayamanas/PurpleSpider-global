@@ -42,6 +42,7 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string, map[string
 	tools = append(tools, s.findingRetestTools()...)
 	tools = append(tools, s.platformTools()...) // 平台操作工具(建改 skill/工具/MCP，给 Auto 用)
 	tools = append(tools, s.codeTools()...)     // P1 grey-box source tools (bound to worker)
+	tools = append(tools, s.authzTools()...)    // P2 authorization-matrix tools (bound to worker)
 	custom, err := s.customTools()
 	if err != nil {
 		log.Printf("[custom-tool] failed to load: %v", err)
