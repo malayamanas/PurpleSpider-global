@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -87,10 +88,17 @@ func Open(path string) (*Repo, error) {
 func (r *Repo) loadIgnore() *ignoreMatcher {
 	var lines []string
 	for _, name := range []string{".gitignore", ".purplespiderignore"} {
-		b, err := os.ReadFile(filepath.Join(r.Root, name))
+		p := filepath.Join(r.Root, name)
+		fi, err := os.Lstat(p)
+		if err != nil || !fi.Mode().IsRegular() { // skip a symlinked/irregular ignore file
+			continue
+		}
+		f, err := os.Open(p)
 		if err != nil {
 			continue
 		}
+		b, _ := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+		f.Close()
 		if len(b) > maxFileSize {
 			b = b[:maxFileSize]
 		}
@@ -110,6 +118,11 @@ func (r *Repo) resolve(rel string) (string, error) {
 	// Force the input into the root's namespace: a leading "/" or ".." cannot
 	// climb above root because we clean against "/" first, then join onto Root.
 	clean := filepath.Clean("/" + rel)
+	// Never expose the .git directory: it holds the remote URL (which may carry
+	// clone credentials) and other internals that are not source under test.
+	if hasGitComponent(clean) {
+		return "", ErrIgnored
+	}
 	abs := filepath.Join(r.Root, filepath.FromSlash(clean))
 
 	// Resolve symlinks on the target (or its nearest existing ancestor) and verify
@@ -147,6 +160,17 @@ func resolveExisting(p string) (string, error) {
 		}
 		cur = parent
 	}
+}
+
+// hasGitComponent reports whether any path component is ".git" (case-insensitive),
+// so the version-control metadata directory is never read through the tools.
+func hasGitComponent(slashOrOSPath string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(slashOrOSPath), "/") {
+		if strings.EqualFold(seg, ".git") {
+			return true
+		}
+	}
+	return false
 }
 
 // within reports whether p is root or lies beneath it, both assumed clean/abs.
@@ -189,14 +213,16 @@ func (r *Repo) ReadFile(rel string, startLine, endLine int) (ReadResult, error) 
 		return ReadResult{}, err
 	}
 	relClean := r.relOf(abs)
-	if r.ignore.Match(relClean, false) {
+	if r.ignore.ignoredPath(relClean, false) {
 		return ReadResult{}, ErrIgnored
 	}
-	info, err := os.Stat(abs)
+	// Lstat (not Stat): a symlink must not be followed, even one that resolve let
+	// through because its ultimate target happens to land back inside the root.
+	info, err := os.Lstat(abs)
 	if err != nil {
 		return ReadResult{}, ErrNotFound
 	}
-	if info.IsDir() {
+	if !info.Mode().IsRegular() {
 		return ReadResult{}, ErrNotFound
 	}
 	if info.Size() > maxFileSize {
@@ -318,6 +344,12 @@ func (r *Repo) Search(opts SearchOptions) (SearchResult, error) {
 			if name == ".git" || r.ignore.Match(rel, true) {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		// Only regular files: never follow a symlink out of the tree (WalkDir does
+		// not descend symlinks, but os.ReadFile below would still follow a symlink
+		// file), and skip devices/sockets/named pipes.
+		if !d.Type().IsRegular() {
 			return nil
 		}
 		if r.ignore.Match(rel, false) {

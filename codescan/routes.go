@@ -93,6 +93,9 @@ func (r *Repo) Routes() ([]Route, error) {
 			}
 			return nil
 		}
+		if !d.Type().IsRegular() { // skip symlinks/devices; never follow out of tree
+			return nil
+		}
 		rules := rulesByExt[strings.ToLower(filepath.Ext(p))]
 		if len(rules) == 0 || r.ignore.Match(rel, false) {
 			return nil

@@ -1,6 +1,7 @@
 package codescan
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -54,6 +55,28 @@ func (m *ignoreMatcher) Match(rel string, isDir bool) bool {
 		ignored = !r.negate
 	}
 	return ignored
+}
+
+// ignoredPath reports whether rel is ignored, accounting for ancestors: if any
+// parent directory is ignored, the entry is ignored and a leaf-level "!" negation
+// cannot rescue it (matching git's rule that you cannot re-include a file under an
+// excluded directory). The tree walk prunes ignored directories for itself; this
+// is for direct path lookups like ReadFile.
+func (m *ignoreMatcher) ignoredPath(rel string, isDir bool) bool {
+	if m == nil {
+		return false
+	}
+	rel = strings.Trim(filepath.ToSlash(rel), "/")
+	if rel == "" || rel == "." {
+		return false
+	}
+	parts := strings.Split(rel, "/")
+	for i := 1; i < len(parts); i++ {
+		if m.Match(strings.Join(parts[:i], "/"), true) {
+			return true
+		}
+	}
+	return m.Match(rel, isDir)
 }
 
 func compileIgnore(raw string) (ignoreRule, bool) {

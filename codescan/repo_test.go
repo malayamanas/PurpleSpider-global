@@ -157,6 +157,68 @@ func TestSearchPathGlobAndRegex(t *testing.T) {
 	}
 }
 
+// A symlink inside the repo that points outside must never be read by Search —
+// WalkDir does not descend symlinked dirs, and we skip symlink files so os.ReadFile
+// cannot follow one out of the tree.
+func TestSearchDoesNotFollowSymlinkEscape(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside-secret.txt")
+	if err := os.WriteFile(outside, []byte("TOPSECRET needle outside the repo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(r.Root, "linked.go")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	res, err := r.Search(SearchOptions{Query: "TOPSECRET"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 0 {
+		t.Errorf("Search followed a symlink out of the repo: %+v", res.Hits)
+	}
+}
+
+func TestReadFileRejectsGitDirAndSymlink(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Create a .git/config with a credentialed remote; reading it must be refused.
+	if err := os.MkdirAll(filepath.Join(r.Root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.Root, ".git", "config"), []byte("url = https://user:pw@host/r.git\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadFile(".git/config", 0, 0); !errors.Is(err, ErrIgnored) {
+		t.Errorf(".git/config read: got %v, want ErrIgnored", err)
+	}
+	// A symlink file is not a regular file → refused.
+	outside := filepath.Join(t.TempDir(), "t.txt")
+	_ = os.WriteFile(outside, []byte("x"), 0o644)
+	if err := os.Symlink(outside, filepath.Join(r.Root, "slink.go")); err == nil {
+		// Refused either as an escape (target outside root) or as non-regular.
+		if _, err := r.ReadFile("slink.go", 0, 0); err == nil {
+			t.Error("symlink read must be refused")
+		}
+	}
+}
+
+func TestReadFileHonoursAncestorIgnore(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// vendor/ is ignored; a file under it must be refused even when addressed
+	// directly (the walk prunes it, but ReadFile must too).
+	if _, err := r.ReadFile("vendor/lib.go", 0, 0); !errors.Is(err, ErrIgnored) {
+		t.Errorf("vendor/lib.go: got %v, want ErrIgnored", err)
+	}
+}
+
 func TestSearchMaxHitsTruncates(t *testing.T) {
 	r, err := Open(buildRepo(t))
 	if err != nil {
