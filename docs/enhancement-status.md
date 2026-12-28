@@ -325,18 +325,39 @@ happy path is verifiable).
 - [x] **Settings backend**: `sandbox_exec` (bool, off) + `sandbox_image` (operator
       image, no default) Manager getters/setters + startup load. Not yet consumed.
 
-**Remaining (the next, highest-risk increment — deserves fresh focus):**
-- [ ] **Symlink-safe file model (HIGH)**: the "file tools stay host, exec in
-      container" split lets a container-planted symlink in the shared mount redirect
-      host-side Read/Write/Edit out of the tree. Must be fixed (os.Root-based access,
-      or run file tools in-container too) BEFORE wiring, or wiring introduces an escape.
-- [ ] **Bash swap**: norma exposes no exec-backend seam (`NewBash()` is fixed), so
-      exclude norma's Bash and provide a container-exec replacement (via the sandbox)
-      while preserving its output-capture / action-review / settlement behaviours.
-- [ ] **Per-task lifecycle + gating + UI**: `taskSandboxes` start/teardown gated on
-      `sandbox_exec` + Docker-available + image-set (fail-closed), torn down via
-      `forgetTaskAgents`; the proxy-target wired from the per-task scope proxy bound
-      to a container-reachable address; settings surfaced in the settings API + UI.
+**Done since (on `main`) — the containerized-exec swap (opt-in, default OFF):**
+- [x] **Bash swap** (`agent/sandbox_tools.go` + `agent/worker.go`): when a task's
+      sandbox is active, the worker's Bash runs inside the container via the
+      `agent.SandboxFor` seam; file tools (Read/Write/Edit/LS) stay host-side but are
+      **`os.Root`-confined** — resolved beneath the STABLE mount point so a
+      container-planted symlink swap of the run dir is refused (CRITICAL fix). Host
+      interactive-shell tools and SDK background-task tools are stripped/disabled.
+      Tools keep norma's names/schemas → the PreToolUse action-review + wrap-up
+      settlement still apply.
+- [x] **Per-task lifecycle + gating** (`server/sandbox_exec.go`): `ensureTaskSandbox`
+      provisions lazily, **FAIL-CLOSED** (no image / egress-enforcement off / docker
+      unreachable / start fails → Bash errors, never host exec); teardown via
+      `forgetTaskAgents` + `evictAllTaskRuntime`; `ReapOrphans` at startup; settings
+      surfaced in the API + settings-page UI (5-locale).
+- [x] Only **`tasks/<id>/sandbox`** is bind-mounted (dedicated workspace), so
+      transcripts/cmd-output/run dirs stay out of the container's reach. Scope proxy
+      stays loopback-bound (no exposure); the sidecar reaches it via
+      host.docker.internal.
+
+**Still open (documented follow-ups):**
+- [ ] **Live-agent verification**: the component mechanics are tested (file-tool
+      confinement incl. symlink-swap, Bash cd/exit, fail-closed reasons, the egress
+      model end-to-end). The *integrated* behaviour — a real LLM worker operating
+      correctly with the swapped toolset — needs a live smoke test on an enabled
+      instance (default is OFF).
+- [ ] **Linux same-host proxy reachability**: the sidecar reaches the loopback scope
+      proxy via host.docker.internal on Docker Desktop/Colima; on Linux same-host
+      (host-gateway ≠ loopback) sandbox egress fails CLOSED until a gateway-bound
+      proxy or unix-socket relay lands.
+- [ ] **Mandatory SSRF-range denial** in the scope proxy's DialGuard (loopback/
+      link-local/metadata) even when a scope rule would allow it (review #5).
+- [ ] Per-task **Proxy-Authorization** credential for the scope proxy (defence in
+      depth for any future non-loopback bind).
 - [ ] Route the built-in browser MCP through the per-task scope proxy (today it uses
       the shared recording proxy).
 
