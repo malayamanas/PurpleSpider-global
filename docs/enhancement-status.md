@@ -20,7 +20,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | P1 | Grey-box source-code ingestion | ☑ MERGED (codescan pkg + 5 worker tools + task repo field + wizard; host-side hygiene, container deferred; many security rounds) | merged → `main` `d05eae9` |
 | P2 | Per-role test users → authZ matrix | ☑ MERGED (role accounts + deterministic authz_probe tool + authz-matrix skill + wizard/i18n; 4 security rounds) | merged → `main` `94897e5` |
 | P5 | Vulnerability chaining as findings | ☑ MERGED (kind=chain findings + members; report_chain tool + skill; operator builder API + interactive UI; several security rounds) | merged → `main` `6123310` |
-| P6 | Benchmark & regression harness | ☐ | — |
+| P6 | Benchmark & regression harness | ☑ MERGED (scoring engine + purpose-built + external fixtures + live runner + CLI + CI) | merged → `main` `7d147f6` |
 | P7 | Surfacing & polish ($ cost, graph, agent-CLI) | ☐ | — |
 
 ---
@@ -519,6 +519,49 @@ snapshot. The proper fix is a separate password-type field, stored encrypted and
 supplied to git only at clone time, plus stripping userinfo/query from
 `repo_spec` in archive snapshots. (Clone-failure logs already redact userinfo
 AND query, via known-URL replacement with a regex fallback.)
+
+---
+
+## P6 — PentestBench (benchmark & regression harness) — ☑ MERGED (→ `main` `7d147f6`, 2026-12-28)
+
+Scope decided with the user: **both** a deterministic scoring harness and a live-e2e
+runner, with **both** purpose-built and external fixtures. Lives in `bench/`.
+
+- **Scoring engine** (`bench/spec.go`, `score.go`) — pure + deterministic. A
+  per-fixture spec lists `expected` vulns (canonical `vulnclass` + `aliases` +
+  `must_prove`); `Score()` matches findings by normalized class and reports
+  **proven-recall** (headline, "confirmed exploits not mentions"), recall (honouring
+  must_prove), precision, a weighted score, false positives and per-expected
+  outcomes. A repeat of a matched class is neither extra credit nor an FP.
+- **Fixtures** (`bench/fixtures/`) — purpose-built, self-contained,
+  deliberately-vulnerable apps: `idor` (BOLA leaking another user's card), `ssrf`
+  (arbitrary server-side fetch + an internal-only metadata endpoint for proof),
+  `xss` (reflected). Each is its **own go module** (isolating vulnerable code from
+  the main dependency graph) with Dockerfile, compose, `spec.json`, README.
+  `fixtures/external/` scaffolds pinned third-party targets (Juice Shop example),
+  validated in CI but run opt-in.
+- **Runner** (`bench/runner.go`) — live-e2e: optional `docker compose up`, create a
+  task via the HTTP API pointed at the fixture (target stated in description/goal;
+  `seed_first_intent`), poll to a terminal state, fetch + score findings. Needs
+  Docker + an LLM-configured server, so never in CI.
+- **CLI** (`bench/cmd/pentestbench`) — `validate | list | score | run`. `score` is
+  the deterministic regression gate (exits non-zero below `--threshold`
+  proven-recall).
+- **CI** — the existing `go` job already runs the scoring + spec-validation tests
+  (no DB); a new `bench-fixtures` job builds + vets each fixture module (the nested
+  modules are skipped by the root `./...`). `.gitignore` updated to commit the P6
+  source (was a stale `/bench/` local-artifacts ignore) while still ignoring local
+  fixture binaries.
+
+**Tests / verification:** scoring matrix (proven-recall, alias match, FP/precision,
+all-missed, perfect, threshold pass/fail), spec validation, shipped-specs loader.
+`go build/vet ./...`=0, `go test ./bench/...` green; each fixture module builds+vets;
+the idor Docker image builds and the IDOR is live (alice reads bob's card); all 4
+specs validate; the `score` CLI was smoke-tested (exit codes + JSON).
+
+**Follow-ups (documented):** wiring `pentestbench run` into a scheduled nightly
+against a dedicated server; more fixtures (sqli, auth, chain-of-two) and tuned
+external expected-sets; a historical score trend.
 
 ---
 
