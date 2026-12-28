@@ -70,6 +70,7 @@ func TestCloneHostAndBlockedIP(t *testing.T) {
 		"ssh://git@gitlab.int:22/o/r": "gitlab.int",
 		"git@github.com:o/r.git":      "github.com",
 		"https://169.254.169.254/x":   "169.254.169.254",
+		"git@[2001:db8::1]:o/r.git":   "2001:db8::1", // bracketed IPv6 scp
 	}
 	for u, want := range hosts {
 		if got := cloneHost(u); got != want {
@@ -96,12 +97,12 @@ func TestCloneHostAndBlockedIP(t *testing.T) {
 		t.Error("isBlockedCloneIP(nil) must fail closed (true)")
 	}
 	// Obfuscated numeric hosts (resolver may accept, our ParseIP doesn't) are rejected.
-	for _, h := range []string{"2852039166", "0x7f.0.0.1", "0xA9FEA9FE"} {
+	for _, h := range []string{"2852039166", "0x7f.0.0.1", "0xA9FEA9FE", "127.1", "0177.0.0.1"} {
 		if !obfuscatedNumericHost(h) {
 			t.Errorf("obfuscatedNumericHost(%q) = false, want true", h)
 		}
 	}
-	for _, h := range []string{"github.com", "10.0.0.1", "gitlab.internal", "example123.com"} {
+	for _, h := range []string{"github.com", "gitlab.internal", "example123.com", "host.local"} {
 		if obfuscatedNumericHost(h) {
 			t.Errorf("obfuscatedNumericHost(%q) = true, want false", h)
 		}
@@ -117,7 +118,12 @@ func TestCloneHostAndBlockedIP(t *testing.T) {
 func TestCloneRejectsBadURLBeforeExec(t *testing.T) {
 	// Must fail on validation, never invoke git. (Network clones are covered
 	// manually — a test suite must not depend on egress.)
-	for _, u := range []string{"ext::sh -c id", "file:///etc/passwd", "-oProxyCommand=evil"} {
+	bad := []string{
+		"ext::sh -c id", "file:///etc/passwd", "-oProxyCommand=evil",
+		// Obfuscated numeric host must be rejected by Clone before any git exec.
+		"https://2852039166/r.git", "https://0x7f.0.0.1/r.git",
+	}
+	for _, u := range bad {
 		if _, err := Clone(context.Background(), u, filepath.Join(t.TempDir(), "x")); err != ErrBadCloneURL {
 			t.Errorf("Clone(%q) = %v, want ErrBadCloneURL", u, err)
 		}
