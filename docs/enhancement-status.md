@@ -346,13 +346,17 @@ two surfaces that share one renderer.
   feature was dead. Moved to `POST /api/mcp/rpc` (no collision with the `/api/mcp/{id}`
   family). Guarded by a DB-free route-resolution test **and** a PG-gated test that
   POSTs `initialize` through the real `s.Handler()` and asserts a JSON-RPC result.
-- **Prompt-injection hardening.** Untrusted multi-line fields (summary, report,
-  evidence) are now **fenced as data** like PoC/replay (dynamic fence longer than any
-  inner backtick run); inline fields (title, class, severity, asset labels) pass
-  through `inlineField` (drops control chars, collapses all whitespace incl. newlines,
-  caps length) so they cannot forge Markdown headings; the preamble now states that
-  only the final "What to deliver" section is instruction and fenced content is never
-  to be obeyed.
+- **Prompt-injection hardening (two rounds).** Round 1: untrusted multi-line fields
+  (summary, report, evidence) fenced as data like PoC/replay (dynamic fence longer
+  than any inner backtick run); inline fields sanitized via `inlineField` (drops
+  control chars, collapses whitespace incl. newlines, caps length). Round 2 (second
+  review): moved **every** finding-derived value inside the trust boundary — the
+  heading is now fully static (`# Remediation task: finding #<id>`, id is a trusted
+  integer), and name/class/severity (a fenced metadata block) and asset labels (a
+  fenced list) no longer sit as Markdown structure outside a fence. `inlineField` is
+  still applied inside those blocks so one value can't forge another line. The
+  preamble now declares the metadata block, the asset list and every evidence fence
+  all untrusted, with only "What to deliver" as instruction.
 
 **Verification (2026-12-28):** `go build ./...`=0, `go vet ./server/`=0, gofmt clean;
 `go test ./server/` green on clean Postgres (42.5s, incl. MCP DB round-trip + the
