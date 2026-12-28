@@ -76,6 +76,7 @@ func (s *Server) ensureTaskSandbox(taskID string) (*sandbox.Sandbox, string) {
 		s.taskSandboxMu.Unlock()
 		return sb, ""
 	}
+	gen0 := s.sandboxGen // capture the runtime generation before the slow provision
 	s.taskSandboxMu.Unlock()
 
 	image := s.m.SandboxImage()
@@ -120,6 +121,11 @@ func (s *Server) ensureTaskSandbox(taskID string) (*sandbox.Sandbox, string) {
 		s.taskSandboxMu.Unlock()
 		sb.Close(ctx)
 		return existing, ""
+	}
+	if s.sandboxGen != gen0 { // evicted/torn down while we were provisioning → discard
+		s.taskSandboxMu.Unlock()
+		sb.Close(ctx)
+		return nil, s.sandboxFail(taskID, "task runtime was evicted during sandbox provisioning")
 	}
 	s.taskSandboxes[taskID] = sb
 	delete(s.sandboxFailLog, taskID)
@@ -167,6 +173,7 @@ func (s *Server) forgetTaskSandbox(taskID string) {
 	sb := s.taskSandboxes[taskID]
 	delete(s.taskSandboxes, taskID)
 	delete(s.sandboxFailLog, taskID)
+	s.sandboxGen++ // discard any provision racing this teardown
 	s.taskSandboxMu.Unlock()
 	if sb != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

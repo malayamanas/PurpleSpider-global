@@ -216,6 +216,7 @@ type Server struct {
 	taskSandboxMu    sync.Mutex
 	sandboxFailLog   map[string]bool // de-dupes per-task provisioning-failure logs
 	sandboxProvision sync.Map        // taskID → *sync.Mutex serialising that task's provisioning
+	sandboxGen       uint64          // bumped on any sandbox teardown/evict; a provision whose gen changed is discarded
 
 	// Cold task archives run through one persistent FIFO worker. The buffered wake
 	// channel coalesces enqueue bursts; the database remains the source of truth.

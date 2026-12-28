@@ -583,6 +583,7 @@ func (s *Server) evictAllTaskRuntime() {
 	oldSandboxes := s.taskSandboxes
 	s.taskSandboxes = map[string]*sandbox.Sandbox{}
 	s.sandboxFailLog = map[string]bool{}
+	s.sandboxGen++ // discard any provision racing this eviction
 	s.taskSandboxMu.Unlock()
 	if len(oldSandboxes) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
