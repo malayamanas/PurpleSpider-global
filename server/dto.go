@@ -333,6 +333,30 @@ type FindingDTO struct {
 	Inherited       bool              `json:"inherited,omitempty"`
 	Assets          []FindingAssetDTO `json:"assets,omitempty"`
 	TS              string            `json:"ts"`
+
+	// P5 vulnerability chaining. Kind is "chain" for a chain finding (omitted for a
+	// plain "single"). ChainMembers/ChainOf are populated only by the detail endpoint.
+	Kind         string           `json:"kind,omitempty"`
+	ChainMembers []ChainMemberDTO `json:"chain_members,omitempty"` // ordered members of a chain
+	ChainOf      []ChainRefDTO    `json:"chain_of,omitempty"`      // chains this finding is a member of
+}
+
+// ChainMemberDTO is one ordered member of a chain finding, pre-labelled for display.
+type ChainMemberDTO struct {
+	FindingID  string `json:"finding_id"`
+	Position   int    `json:"position"`
+	Note       string `json:"note,omitempty"`
+	Name       string `json:"name,omitempty"`
+	VulnClass  string `json:"vulnclass"`
+	Severity   string `json:"severity"`
+	Validation string `json:"validation"`
+}
+
+// ChainRefDTO is a reference to a chain a finding belongs to.
+type ChainRefDTO struct {
+	FindingID string `json:"finding_id"`
+	Name      string `json:"name,omitempty"`
+	Severity  string `json:"severity"`
 }
 
 // FindingAssetDTO is one asset a finding is anchored to, pre-labelled for display.
@@ -478,6 +502,9 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		Evidence:       f.Evidence,
 		Report:         f.Report,
 		TS:             rfc3339(f.CreatedAt),
+	}
+	if f.Kind == db.FindingKindChain {
+		d.Kind = f.Kind
 	}
 	d.Assets = findingAssetDTOs(f.AssetIDs, assets)
 	if f.TaskID != nil {

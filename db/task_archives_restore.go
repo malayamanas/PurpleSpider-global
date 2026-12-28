@@ -278,7 +278,7 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	// P5 chain membership. Findings restore with their archived ids (traffic bindings
 	// rely on this), and the snapshot captured only this task's chain members, so both
 	// chain_finding_id and member_finding_id now exist.
-	if err := insertArchiveRows(tx, "finding_chain_members", snapshot.Tables["finding_chain_members"]); err != nil {
+	if err := restoreChainMembersTx(tx, snapshot); err != nil {
 		return nil, fmt.Errorf("restore finding_chain_members: %w", err)
 	}
 	if streamedLLMRecords != "" {

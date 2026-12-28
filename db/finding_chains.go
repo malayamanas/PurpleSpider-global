@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -286,4 +287,40 @@ ORDER BY m.chain_finding_id`, findingID)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// restoreChainMembersTx restores a task's chain membership from an archive,
+// validating (like restoreFindingTrafficTx) that both the chain and the member of
+// every row belong to the archived task — so a tampered archive cannot link
+// findings across tasks. It replaces the generic inserter to keep that guarantee.
+func restoreChainMembersTx(tx *sql.Tx, snapshot *TaskArchiveSnapshot) error {
+	rows, err := decodeArchiveRows(snapshot.Tables["finding_chain_members"])
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		cid, ok := jsonInt64(row["chain_finding_id"])
+		if !ok {
+			return errors.New("invalid archived chain finding id")
+		}
+		mid, ok := jsonInt64(row["member_finding_id"])
+		if !ok {
+			return errors.New("invalid archived chain member id")
+		}
+		for _, id := range []int64{cid, mid} {
+			var owned bool
+			if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM findings WHERE id=$1 AND task_id=$2)`, id, snapshot.TaskID).Scan(&owned); err != nil {
+				return err
+			}
+			if !owned {
+				return fmt.Errorf("chain membership references finding outside archived task: %d", id)
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(rows)
+	_, err = tx.Exec(`INSERT INTO finding_chain_members SELECT * FROM json_populate_recordset(NULL::finding_chain_members,$1::json)`, string(raw))
+	return err
 }
