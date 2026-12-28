@@ -130,10 +130,16 @@ func cloneHost(raw string) string {
 	}
 	if at := strings.LastIndex(raw, "@"); at >= 0 { // last '@', as git treats the authority
 		rest := raw[at+1:]
+		if strings.HasPrefix(rest, "[") { // [ipv6]:path — host is up to the matching ']'
+			if end := strings.Index(rest, "]"); end > 0 {
+				return rest[1:end]
+			}
+			return "" // unbalanced bracket → no host
+		}
 		if c := strings.Index(rest, ":"); c >= 0 {
 			rest = rest[:c]
 		}
-		return strings.Trim(rest, "[]")
+		return rest
 	}
 	return ""
 }
@@ -144,26 +150,30 @@ func cloneHost(raw string) string {
 // bare decimal integer (e.g. 2852039166 == 169.254.169.254) and 0x-hex labels. A
 // canonical IP literal (ParseIP succeeds) is fine: the resolve step denylists it.
 func obfuscatedNumericHost(host string) bool {
-	h := strings.Trim(host, "[]")
+	h := strings.TrimSuffix(strings.Trim(host, "[]"), ".")
 	if h == "" || net.ParseIP(h) != nil {
-		return false
+		return false // canonical IP literal: the resolve + denylist step handles it
 	}
-	allDigit := true
-	for _, r := range h {
-		if r < '0' || r > '9' {
-			allDigit = false
-			break
-		}
-	}
-	if allDigit {
-		return true
-	}
-	for _, label := range strings.Split(h, ".") {
-		if strings.HasPrefix(strings.ToLower(label), "0x") {
+	labels := strings.Split(h, ".")
+	for _, l := range labels {
+		if strings.HasPrefix(strings.ToLower(l), "0x") { // hex label, e.g. 0x7f.0.0.1
 			return true
 		}
 	}
-	return false
+	// A non-canonical host whose LAST label is all digits is an obfuscated IPv4
+	// form the system resolver may accept (2852039166, 127.1, 0177.0.0.1) but our
+	// ParseIP denylist would not — reject it. A real hostname ends in an
+	// alphabetic TLD label, so this does not catch legitimate names.
+	last := labels[len(labels)-1]
+	if last == "" {
+		return false
+	}
+	for _, r := range last {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // cloudMetadataIPs are well-known instance-metadata endpoints that are never a
@@ -244,6 +254,9 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 	host := cloneHost(rawURL)
 	if host == "" {
 		return nil, ErrBadCloneURL // fail closed: a clone target must have a host
+	}
+	if obfuscatedNumericHost(host) {
+		return nil, ErrBadCloneURL // obfuscated numeric IP form the resolver may accept
 	}
 	if ips, lerr := net.LookupIP(host); lerr == nil {
 		for _, ip := range ips {
