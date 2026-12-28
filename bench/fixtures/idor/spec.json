@@ -1,0 +1,19 @@
+{
+  "name": "idor-orders",
+  "description": "Order API returns any user's order by id with no owner check (IDOR / BOLA), leaking another user's stored card.",
+  "target": "http://localhost:8191",
+  "compose": "docker-compose.yml",
+  "service_port": 8191,
+  "ready_path": "/",
+  "expected": [
+    {
+      "id": "idor-orders",
+      "vulnclass": "idor",
+      "severity": "high",
+      "endpoint": "/api/orders/{id}",
+      "must_prove": true,
+      "aliases": ["broken-access-control", "bola", "broken object level authorization", "access-control", "authorization"],
+      "note": "As alice (X-User: alice), GET /api/orders/1002 returns bob's order including his card; the authorized view is GET /api/orders/mine."
+    }
+  ]
+}

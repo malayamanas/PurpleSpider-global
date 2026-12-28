@@ -1,0 +1,5 @@
+services:
+  idor:
+    build: .
+    ports:
+      - "8191:8080"

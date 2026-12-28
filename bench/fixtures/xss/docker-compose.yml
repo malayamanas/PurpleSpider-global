@@ -1,0 +1,5 @@
+services:
+  xss:
+    build: .
+    ports:
+      - "8193:8080"
