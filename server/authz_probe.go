@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/malayamanas/PurpleSpider-global/agent"
@@ -96,6 +97,9 @@ func (s *Server) authzProbeTool() actool.CoreTool {
 				return actool.Errorf("authz_probe: malformed query string"), nil
 			}
 			for k := range q {
+				if hasControlRune(k) {
+					return actool.Errorf("authz_probe: control characters in a query parameter name are not allowed"), nil
+				}
 				if methodOverrideParams[normalizeParamName(k)] {
 					return actool.Errorf("authz_probe: a method-override query parameter is not allowed"), nil
 				}
@@ -329,10 +333,20 @@ var methodOverrideParams = map[string]bool{
 }
 
 // normalizeParamName lowercases and maps ".", " " and "-" to "_" for query keys.
+// It truncates at the first NUL so a value a downstream parser would cut there
+// (e.g. "_method\x00x") still normalises to the name that parser would see.
 func normalizeParamName(k string) string {
+	if i := strings.IndexByte(k, 0); i >= 0 {
+		k = k[:i]
+	}
 	k = strings.ToLower(strings.TrimSpace(k))
 	k = strings.NewReplacer(".", "_", " ", "_", "-", "_").Replace(k)
 	return k
+}
+
+// hasControlRune reports whether s contains any control character (incl. NUL).
+func hasControlRune(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsControl)
 }
 
 // authzTools are the P2 authorization-matrix worker tools.

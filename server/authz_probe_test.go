@@ -131,6 +131,19 @@ func TestMethodOverrideParamNormalize(t *testing.T) {
 	if methodOverrideParams[normalizeParamName("page")] {
 		t.Error("ordinary param should not match")
 	}
+	// NUL-truncation: a key a downstream parser cuts at NUL still normalises to the
+	// override name, and control chars are detected.
+	if !methodOverrideParams[normalizeParamName("_method\x00x")] {
+		t.Error("_method\\x00x should normalise to _method")
+	}
+	for _, k := range []string{"_method\x00", "_method\x00x", "foo\x01"} {
+		if !hasControlRune(k) {
+			t.Errorf("%q should be flagged as containing a control rune", k)
+		}
+	}
+	if hasControlRune("_method") {
+		t.Error("plain key should have no control rune")
+	}
 }
 
 func TestAuthzSafeMethod(t *testing.T) {
