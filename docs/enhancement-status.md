@@ -14,7 +14,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 
 | ID | Initiative | Status | Branch / PR |
 |----|------------|--------|-------------|
-| P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ MERGED (4 security rounds); container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `main` `19abf19` |
+| P3 | Per-run sandbox + egress control | ◐ P3a ☑ MERGED; P3b steps 1+2 ☑ MERGED (4 rounds); step 3 container runtime foundation ☑ MERGED (egress-isolated, hardened), full wiring (sidecar + symlink-safe files + Bash swap) = Linux-targeted follow-up | P3a `07e17f6`; P3b `19abf19`; step-3 foundation on `main` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
 | P4 | "Copy for Agent" remediation hand-off | ☑ MERGED (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools; 2 security rounds) | merged → `main` `60c776e` |
 | P1 | Grey-box source-code ingestion | ☑ MERGED (codescan pkg + 5 worker tools + task repo field + wizard; host-side hygiene, container deferred; many security rounds) | merged → `main` `d05eae9` |
@@ -293,16 +293,48 @@ the proxy … not a hard sandbox", not "physically cannot reach".
 `./server`/`./agent`/`./db` green on a clean Postgres; frontend `tsc` = 0, `biome` = 0,
 `check:i18n` all locales match.
 
-### P3b step 3 — Per-task ephemeral container — ☐ DEFERRED (own initiative)
+### P3b step 3 — Per-task ephemeral container — ◑ FOUNDATION LANDED (runtime merged; full wiring is a Linux-targeted follow-up)
 
-- [ ] Replace host `actool.NewBash().Call` exec with a per-task ephemeral container for
-      tool exec + PoC replay, with teardown on completion. Deferred deliberately: it is
-      environment-dependent (docker/Colima, only `$HOME` shared) and changes the execution
-      substrate of a running product, so it warrants its own reviewed initiative.
-- [ ] As part of step 3 (true containment): block direct egress that bypasses the per-task
-      proxy (network namespace / firewall), and route the built-in browser MCP through the
-      per-task scope proxy (today it uses the shared recording proxy). These are the
-      bypass paths that make steps 1+2 defense-in-depth rather than a hard sandbox.
+Decided with the user: build containerized exec + egress firewall, new opt-in
+`sandbox_exec` setting (default off, fail-closed), operator-supplied image (no
+default bundled). Deep grounding showed the full feature is a larger, multi-part
+build than "swap Bash," so the **tested runtime foundation was landed** and the
+remaining wiring scoped as a dedicated effort on a Linux host (where the full
+happy path is verifiable).
+
+**Done & merged — `sandbox` container runtime (`sandbox/container.go`):**
+- Per-task ephemeral container: workdir bind-mounted (host file tools + exec share
+  files), `--internal` bridge with `gateway_mode_ipv4=isolated` (ALL external
+  egress blocked, incl. host gateway / LAN / external DNS — **verified**), non-root
+  `--user` (refuses uid 0), `--cap-drop ALL` + no-new-privileges, `--pids-limit`,
+  optional mem/cpu limits. Exec wraps the command in an in-container `timeout -k`
+  and caps output at 1 MiB; Start fails closed; Close tears down + marks unusable.
+- Pure arg-construction unit-tested; a docker-gated integration test proves mount
+  visibility, exec + exit codes, the no-direct-egress security property, teardown.
+
+**Remaining for the full feature (the Linux-targeted follow-up), each substantial:**
+- [ ] **Proxy sidecar**: with `--internal` the container has no egress at all; the
+      allowed path (only via the per-task scope proxy) needs a forwarder sidecar on
+      the task network. This also finally closes P1's clone/SSRF deferral (clone +
+      agent egress routed through the scope proxy at connect time).
+- [ ] **Symlink-safe file model (HIGH)**: the "file tools stay host, exec in
+      container" split lets a container-planted symlink in the shared mount redirect
+      host-side Read/Write/Edit out of the tree. Must be fixed (os.Root-based access,
+      or run file tools in-container too) BEFORE wiring, or wiring introduces an escape.
+- [ ] **Bash swap**: norma exposes no exec-backend seam (`NewBash()` is fixed), so
+      exclude norma's Bash and provide a container-exec replacement while preserving
+      its output-capture / action-review / settlement behaviours. Settings
+      (`sandbox_exec`, `sandbox_image`) + per-task sandbox lifecycle + fail-closed
+      gating + teardown wiring land here.
+- [ ] Route the built-in browser MCP through the per-task scope proxy (today it uses
+      the shared recording proxy).
+
+**Verification constraint (documented):** the `container → scope proxy → target`
+happy path is only end-to-end verifiable on a Linux same-host deployment; on the
+macOS+Colima dev box the server runs outside the VM, so that one functional leg is
+Linux-verified. The security property (no direct egress) is verified anywhere Docker
+runs. Several security-review rounds were folded into the foundation (egress
+gateway isolation, non-root, timeout-kill, output cap, pids-limit).
 
 ---
 
