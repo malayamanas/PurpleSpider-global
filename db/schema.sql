@@ -1106,6 +1106,9 @@ CREATE TABLE IF NOT EXISTS findings (
     validated_at    TIMESTAMPTZ,                 -- 置为 proven 的时刻；NULL 表示从未证明
     poc             TEXT NOT NULL DEFAULT '',     -- 自包含可执行 PoC(脚本 + 预期成功断言)；仅详情页读取
     replay_evidence TEXT NOT NULL DEFAULT '',     -- 复现步骤捕获的请求/响应证据；仅详情页读取
+    -- P5 漏洞链:'single' 普通发现 / 'chain' 由若干 member 发现按序组合的攻击链(组合影响 + 端到端 PoC)。
+    -- 不加 CHECK(与 status/validation 一致由 server 白名单校验,旧库靠下面 ALTER 补列)。
+    kind        TEXT NOT NULL DEFAULT 'single',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
@@ -1115,12 +1118,26 @@ ALTER TABLE findings ADD COLUMN IF NOT EXISTS validation      TEXT NOT NULL DEFA
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS validated_at    TIMESTAMPTZ;
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS poc             TEXT NOT NULL DEFAULT '';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS replay_evidence TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS kind            TEXT NOT NULL DEFAULT 'single';
 CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_validation ON findings(validation, created_at DESC);
 -- 「按资产」视图靠 asset_ids @> '[<id>]' 反查发现,没有这个 GIN 索引就是全表扫。
 CREATE INDEX IF NOT EXISTS idx_findings_asset_ids ON findings USING GIN(asset_ids jsonb_path_ops);
+
+-- P5: ordered membership of a kind='chain' finding. Each row links a member finding
+-- into a chain at a position; deleting either finding removes the link (the chain
+-- finding's own row carries the combined severity/summary/PoC).
+CREATE TABLE IF NOT EXISTS finding_chain_members (
+    chain_finding_id  BIGINT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    member_finding_id BIGINT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    position          INT    NOT NULL DEFAULT 0,
+    note              TEXT   NOT NULL DEFAULT '',
+    PRIMARY KEY (chain_finding_id, member_finding_id)
+);
+CREATE INDEX IF NOT EXISTS idx_chain_members_chain ON finding_chain_members(chain_finding_id, position);
+CREATE INDEX IF NOT EXISTS idx_chain_members_member ON finding_chain_members(member_finding_id);
 
 -- 手动复测属于独立会话；结论与原漏洞处置状态分开保存。
 CREATE TABLE IF NOT EXISTS finding_retests (
