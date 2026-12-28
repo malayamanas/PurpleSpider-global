@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,6 +77,14 @@ func TestSandboxFileToolsConfinement(t *testing.T) {
 	}
 	if r := callT(t, sandboxReadTool(mount, sub), `{"file_path":"../../../etc/passwd"}`); !r.IsError {
 		t.Errorf("'..' traversal must not read outside root: %s", r.Flatten())
+	}
+
+	// A container-planted FIFO must be refused (not read/blocked on) by the host.
+	fifo := filepath.Join(runDir, "pipe")
+	if err := syscall.Mkfifo(fifo, 0o644); err == nil {
+		if r := callT(t, sandboxReadTool(mount, sub), `{"file_path":"pipe"}`); !r.IsError {
+			t.Errorf("reading a FIFO must be refused: %s", r.Flatten())
+		}
 	}
 
 	// A container-planted symlink SWAP of the run dir itself must be refused.

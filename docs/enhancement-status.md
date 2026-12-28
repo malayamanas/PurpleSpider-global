@@ -354,6 +354,13 @@ happy path is verifiable).
       proxy via host.docker.internal on Docker Desktop/Colima; on Linux same-host
       (host-gateway ≠ loopback) sandbox egress fails CLOSED until a gateway-bound
       proxy or unix-socket relay lands.
+- [ ] **Containment completeness (host-exec tool bypass)**: sandbox mode contains
+      the worker's built-in Bash + file tools and disables host interactive/
+      background-task tools, but **custom command/script tools and stdio MCP
+      servers still execute host-side**. Until they are routed through the sandbox
+      (or dropped in sandbox mode), an operator must NOT bind host-executing custom
+      tools / stdio MCP to the worker when `sandbox_exec` is on — those are an
+      uncontained path. (The default worker binds neither.)
 - [ ] **Mandatory SSRF-range denial** in the scope proxy's DialGuard (loopback/
       link-local/metadata) even when a scope rule would allow it (review #5).
 - [ ] Per-task **Proxy-Authorization** credential for the scope proxy (defence in

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
@@ -132,6 +133,26 @@ func openRunRoot(mountDir, sub string) (*os.Root, error) {
 	return mount.OpenRoot(sub)
 }
 
+// openRegular opens name (relative to root) for reading without blocking and
+// refuses anything that is not a regular file — so a container-planted FIFO,
+// device or socket in the shared workspace cannot hang or misbehave a host read.
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("not a regular file")
+	}
+	return f, nil
+}
+
 // relWithin maps an agent-supplied path to a clean path relative to the run root.
 // Absolute paths and .. are neutralised into the root's namespace.
 func relWithin(p string) string {
@@ -165,7 +186,7 @@ func sandboxReadTool(mountDir, sub string) actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			defer root.Close()
-			f, err := root.Open(relWithin(a.FilePath))
+			f, err := openRegular(root, relWithin(a.FilePath))
 			if err != nil {
 				return actool.Errorf("read: " + err.Error()), nil
 			}
@@ -225,10 +246,15 @@ func sandboxWriteTool(mountDir, sub string) actool.CoreTool {
 			}
 			defer root.Close()
 			rel := relWithin(a.FilePath)
+			// Refuse to write over a non-regular file (a container-planted FIFO/
+			// device/socket): O_WRONLY on it could block or misbehave on the host.
+			if fi, statErr := root.Lstat(rel); statErr == nil && !fi.Mode().IsRegular() {
+				return actool.Errorf("write: refusing to write a non-regular file"), nil
+			}
 			if dir := filepath.Dir(rel); dir != "." && dir != "" {
 				_ = root.MkdirAll(dir, 0o755)
 			}
-			f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|syscall.O_NONBLOCK, 0o644)
 			if err != nil {
 				return actool.Errorf("write: " + err.Error()), nil
 			}
@@ -265,7 +291,7 @@ func sandboxEditTool(mountDir, sub string) actool.CoreTool {
 			}
 			defer root.Close()
 			rel := relWithin(a.FilePath)
-			f, err := root.Open(rel)
+			f, err := openRegular(root, rel)
 			if err != nil {
 				return actool.Errorf("edit: " + err.Error()), nil
 			}
@@ -312,9 +338,15 @@ func sandboxLSTool(mountDir, sub string) actool.CoreTool {
 			if name == "" {
 				name = "."
 			}
-			d, err := root.Open(name)
+			// Non-blocking open + require a directory, so a planted FIFO/device at
+			// the path cannot hang the host.
+			d, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 			if err != nil {
 				return actool.Errorf("ls: " + err.Error()), nil
+			}
+			if fi, statErr := d.Stat(); statErr != nil || !fi.IsDir() {
+				d.Close()
+				return actool.Errorf("ls: not a directory"), nil
 			}
 			defer d.Close()
 			ents, err := d.ReadDir(-1)
