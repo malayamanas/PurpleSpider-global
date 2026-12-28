@@ -1633,6 +1633,39 @@
     "add": "Add role account",
     "remove": "Remove"
   },
+  "chains":   {
+    "badge": "Chain",
+    "editMembers": "Edit members",
+    "chainWith": "Chain with…",
+    "membersTitle": "Chain members",
+    "noMembers": "No members.",
+    "partOf": "Part of chain:",
+    "view": "View",
+    "builder": {
+      "createTitle": "Create vulnerability chain",
+      "editTitle": "Edit chain members",
+      "hint": "Compose two or more findings from this task, in order, into one attack chain.",
+      "name": "Name",
+      "namePlaceholder": "e.g. Open-redirect to account takeover",
+      "severity": "Severity",
+      "membersOrdered": "Members (in order)",
+      "empty": "Add at least two findings below.",
+      "notePlaceholder": "role in the chain (optional)",
+      "addFindings": "Add findings from this task",
+      "summary": "Summary",
+      "summaryPlaceholder": "How the steps compose into end-to-end impact",
+      "poc": "End-to-end PoC",
+      "pocPlaceholder": "Self-contained reproduction of the whole chain, with a success assertion",
+      "cancel": "Cancel",
+      "create": "Create chain",
+      "save": "Save members",
+      "needTwo": "A chain needs at least two members.",
+      "created": "Chain created.",
+      "updated": "Chain members updated.",
+      "createdGoto": "Chain created.",
+      "editNote": "Name, severity, summary and PoC are edited on the chain's own page."
+    }
+  },
   "assetInterceptRules": {
     "action": {
       "block": "Block",

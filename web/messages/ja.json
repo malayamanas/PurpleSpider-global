@@ -1633,6 +1633,39 @@
     "add": "ロールアカウントを追加",
     "remove": "削除"
   },
+  "chains":   {
+    "badge": "チェーン",
+    "editMembers": "メンバーを編集",
+    "chainWith": "チェーンに追加…",
+    "membersTitle": "チェーンのメンバー",
+    "noMembers": "メンバーなし。",
+    "partOf": "所属チェーン:",
+    "view": "表示",
+    "builder": {
+      "createTitle": "脆弱性チェーンを作成",
+      "editTitle": "チェーンのメンバーを編集",
+      "hint": "このタスクの 2 つ以上の発見を順序どおりに 1 本の攻撃チェーンへ組み立てます。",
+      "name": "名前",
+      "namePlaceholder": "例: オープンリダイレクトからアカウント乗っ取り",
+      "severity": "深刻度",
+      "membersOrdered": "メンバー(順序)",
+      "empty": "下から発見を 2 つ以上追加してください。",
+      "notePlaceholder": "チェーンでの役割(任意)",
+      "addFindings": "このタスクから発見を追加",
+      "summary": "概要",
+      "summaryPlaceholder": "各ステップがどのようにエンドツーエンドの影響を構成するか",
+      "poc": "エンドツーエンド PoC",
+      "pocPlaceholder": "チェーン全体の自己完結した再現と成功アサーション",
+      "cancel": "キャンセル",
+      "create": "チェーンを作成",
+      "save": "メンバーを保存",
+      "needTwo": "チェーンには少なくとも 2 つのメンバーが必要です。",
+      "created": "チェーンを作成しました。",
+      "updated": "チェーンのメンバーを更新しました。",
+      "createdGoto": "チェーンを作成しました。",
+      "editNote": "名前・深刻度・概要・PoC はチェーン自身のページで編集します。"
+    }
+  },
   "assetInterceptRules": {
     "action": {
       "block": "ブロック",

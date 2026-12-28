@@ -9,6 +9,7 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   FlaskConicalIcon,
+  LinkIcon,
   RotateCcwIcon,
   ShieldAlertIcon,
   Trash2Icon,
@@ -135,6 +136,7 @@ export function FindingsTable({
 }: FindingsTableProps) {
   const t = useTranslations("findings");
   const builtinLabels = useBuiltinLabels();
+  const tc = useTranslations("chains");
   const tStatus = useTranslations("status");
   const resolvedSelectAllLabel = selectAllLabel ?? t("selectAllPage");
   const selectableIds = items.map((finding) => finding.finding_id).filter((id): id is string => Boolean(id));
@@ -220,6 +222,11 @@ export function FindingsTable({
                     )}
                     <span className="truncate text-xs text-muted-foreground">{f.summary}</span>
                     <div className="flex flex-wrap items-center gap-1">
+                      {f.kind === "chain" && (
+                        <Badge variant="secondary" className="gap-1">
+                          <LinkIcon className="size-3" /> {tc("badge")}
+                        </Badge>
+                      )}
                       <Badge variant="outline">{t("table.trafficEvidence", { count: f.traffic_count ?? 0 })}</Badge>
                       {f.validation && f.validation !== "unverified" && (
                         <StatusBadge domain="validation" value={f.validation} dot />
