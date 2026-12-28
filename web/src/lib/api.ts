@@ -93,6 +93,7 @@ import type {
   TaskNode,
   TaskScopeRow,
   TaskTemplate,
+  TokenByModelResponse,
   TokenTotal,
   TokenUsage,
   Tool,
@@ -1338,8 +1339,7 @@ export const api = {
   llmRecordsDeleteTask: (task: string) => del<{ deleted: number }>(`/llm/records?task=${encodeURIComponent(task)}`),
   // 按模型聚合本任务的 token 用量（来自常开的 llm_usage 计量账本，逐次调用精确，
   // per-agent 绑定 / 轮询 / 中断消耗都覆盖）。
-  tokensByModel: (task: string) =>
-    get<{ models: ModelTokenStat[] }>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
+  tokensByModel: (task: string) => get<TokenByModelResponse>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
 
   // ---- 一键更新 ----
   // 检查以后端为准：下载是后端做的，浏览器能连 GitHub 而服务器连不上的情况很常见

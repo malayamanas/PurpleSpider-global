@@ -50,6 +50,13 @@ function fmtTokens(n: number): string {
   return String(n);
 }
 
+// P7: estimated USD cost. Sub-cent values keep more precision so a cheap run isn't
+// shown as $0.00.
+function fmtUSD(n: number): string {
+  if (n > 0 && n < 0.01) return "<$0.01";
+  return "$" + n.toFixed(n >= 100 ? 0 : 2);
+}
+
 // 캐시 적중률 = 캐시 읽기 / 입력(InputTokens 는 cache_read 부분집합을 이미 포함하므로 비율은 0~100%).
 function cacheHitRate(cacheRead: number, input: number): string {
   if (input <= 0) return "—";
@@ -113,6 +120,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [scopeErr, setScopeErr] = React.useState("");
   // 모델별 token 사용량(상시 켜진 llm_usage 계량 원장에서 가져와 호출마다 정확하다).
   const [modelTokens, setModelTokens] = React.useState<ModelTokenStat[]>([]);
+  // P7: 추정 USD 비용 합계 + 일부 모델 미가격 여부(비용 배지/주석에 쓴다).
+  const [tokenCost, setTokenCost] = React.useState<{ total: number; anyUnpriced: boolean }>({
+    total: 0,
+    anyUnpriced: false,
+  });
   // 목표 관리: 목표 목록 + 추가 폼 + 인라인 편집 상태.
   const [goals, setGoals] = React.useState<TaskGoal[]>([]);
   const [goalText, setGoalText] = React.useState("");
@@ -136,6 +148,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     try {
       const resp = await api.tokensByModel(taskId);
       setModelTokens(resp.models);
+      setTokenCost({ total: resp.total_cost_usd ?? 0, anyUnpriced: resp.any_unpriced ?? false });
     } catch {
       // 무시: PG 가 없으면 API 가 오류를 내며, 카드는 자연히 비어 있다
     }
@@ -753,6 +766,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input)}
                   </span>
                 </span>
+                <span className="tabular-nums" title={t("tokens.costApprox")}>
+                  <span className="text-muted-foreground">{t("tokens.cost")} </span>
+                  <span className="font-semibold text-amber-600">
+                    {tokenCost.anyUnpriced ? "~" : ""}
+                    {fmtUSD(tokenCost.total)}
+                  </span>
+                </span>
               </div>
               {/* 모델별 명세표 */}
               <div className="overflow-x-auto">
@@ -764,7 +784,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       <th className="py-1.5 pr-3 text-right font-medium">{t("tokens.input")}</th>
                       <th className="py-1.5 pr-3 text-right font-medium">{t("tokens.output")}</th>
                       <th className="py-1.5 pr-3 text-right font-medium">{t("tokens.cacheRead")}</th>
-                      <th className="py-1.5 text-right font-medium">{t("tokens.colHitRate")}</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">{t("tokens.colHitRate")}</th>
+                      <th className="py-1.5 text-right font-medium">{t("tokens.cost")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -777,8 +798,14 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                         <td className="py-1.5 pr-3 text-right tabular-nums">{fmtTokens(m.input_tokens)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{fmtTokens(m.output_tokens)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{fmtTokens(m.cache_read_tokens)}</td>
-                        <td className="py-1.5 text-right tabular-nums text-emerald-500">
+                        <td className="py-1.5 pr-3 text-right tabular-nums text-emerald-500">
                           {cacheHitRate(m.cache_read_tokens, m.input_tokens)}
+                        </td>
+                        <td
+                          className="py-1.5 text-right tabular-nums text-amber-600"
+                          title={m.priced === false ? t("tokens.unpriced") : undefined}
+                        >
+                          {m.priced === false ? "—" : fmtUSD(m.cost_usd ?? 0)}
                         </td>
                       </tr>
                     ))}

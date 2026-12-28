@@ -882,6 +882,15 @@ export interface ModelTokenStat {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  cost_usd?: number; // P7: estimated USD cost of this model's tokens (0 if unpriced)
+  priced?: boolean; // false when the model has no configured price
+}
+
+// Response of GET /api/llm/records/by-model (P7 adds the cost roll-up).
+export interface TokenByModelResponse {
+  models: ModelTokenStat[];
+  total_cost_usd: number;
+  any_unpriced: boolean;
 }
 
 export interface Session {
@@ -946,11 +955,24 @@ export interface TrafficHost {
 }
 
 // ---- App settings (runtime toggles) ----
+// P7: USD-per-1M-tokens rate for a model, by rate class (matches pricing.ModelPrice).
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
 export interface Settings {
   traffic_capture: boolean;
   egress_scope_enforce: boolean; // P3b 网络层范围强制（默认关）；对之后构建 agent 的任务生效
   sandbox_exec?: boolean; // P3b step 3 容器化执行（默认关）
   sandbox_image?: string; // 运营方提供的容器镜像（无默认）
+  // P7 per-task $ cost. llm_pricing_override is the operator's raw USD/1M-token JSON
+  // ("" = use defaults); llm_pricing_defaults is the built-in table (read-only), so
+  // the editor can show/prefill it. On PUT, send llm_pricing_override.
+  llm_pricing_override?: string;
+  llm_pricing_defaults?: Record<string, ModelPrice>;
   agent_traffic_binding: boolean; // Agent 自动绑定流量证据，默认关闭；不影响人工绑定
   llm_record: boolean; // LLM 录制开关（默认关）；关闭时不记录任何 LLM 调用
   // Web search. brave_key_set / tavily_key_set reflect whether a key is stored

@@ -605,6 +605,9 @@
         "colModel": "Model",
         "colCalls": "Calls",
         "colHitRate": "Hit rate",
+        "cost": "Cost",
+        "costApprox": "Estimated from configured prices; edit model prices in Settings.",
+        "unpriced": "No price configured for this model (edit in Settings).",
         "empty": "No LLM usage (the task hasn't made any calls yet, or records are still being written)."
       },
       "scope": {
@@ -3190,6 +3193,14 @@
           "imagePlaceholder": "e.g. registry.example.com/pentest:tag",
           "imageSave": "Save",
           "imageHint": "Container image used for execution (must contain the tools the agent needs). No default is bundled; the operator supplies and trusts it. Pin by digest where possible."
+    },
+    "pricing": {
+      "title": "LLM pricing (per-task cost)",
+      "desc": "Estimate the USD cost of each task from its token usage.",
+      "placeholder": "{\"claude-opus\": {\"input\": 15, \"output\": 75, \"cache_read\": 1.5, \"cache_write\": 18.75}}",
+      "save": "Save prices",
+      "prefill": "Load defaults",
+      "hint": "USD per 1,000,000 tokens, by model name or prefix. Overrides the built-in defaults; leave empty to use them. 'Load defaults' fills the editor with the built-in table to edit."
     },
     "agentBinding": {
       "title": "Automatic Agent Traffic Binding",

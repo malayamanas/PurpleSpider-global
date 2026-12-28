@@ -605,6 +605,9 @@
         "colModel": "Modelo",
         "colCalls": "Llamadas",
         "colHitRate": "Tasa de aciertos",
+        "cost": "Coste",
+        "costApprox": "Estimado con los precios configurados; edite los precios de modelos en Ajustes.",
+        "unpriced": "Sin precio configurado para este modelo (edítelo en Ajustes).",
         "empty": "No hay uso del LLM (la tarea aún no ha realizado llamadas o los registros se están escribiendo)."
       },
       "scope": {
@@ -3190,6 +3193,14 @@
           "imagePlaceholder": "p. ej. registry.example.com/pentest:tag",
           "imageSave": "Guardar",
           "imageHint": "Imagen de contenedor usada para la ejecución (debe contener las herramientas que el agente necesita). No se incluye una por defecto; el operador la proporciona y confía en ella. Fíjala por digest cuando sea posible."
+    },
+    "pricing": {
+      "title": "Precios de LLM (coste por tarea)",
+      "desc": "Estima el coste en USD de cada tarea a partir de su uso de tokens.",
+      "placeholder": "{\"claude-opus\": {\"input\": 15, \"output\": 75, \"cache_read\": 1.5, \"cache_write\": 18.75}}",
+      "save": "Guardar precios",
+      "prefill": "Cargar valores por defecto",
+      "hint": "USD por 1.000.000 de tokens, por nombre o prefijo de modelo. Sustituye los valores por defecto; déjelo vacío para usarlos. «Cargar valores por defecto» rellena el editor con la tabla integrada."
     },
     "agentBinding": {
       "title": "Vinculación automática de tráfico del agente",
