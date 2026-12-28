@@ -14,7 +14,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 
 | ID | Initiative | Status | Branch / PR |
 |----|------------|--------|-------------|
-| P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ on branch; container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `feat/p3b-egress-wiring` |
+| P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ MERGED (4 security rounds); container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `main` `19abf19` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
 | P4 | "Copy for Agent" remediation hand-off | ☐ | — |
 | P1 | Grey-box source-code ingestion | ☐ | — |
@@ -164,7 +164,7 @@ just prompt-level." So P3 is split:
   - `go test ./sandbox/ -count=1 -v` → **31/31 PASS** (10 original + 21 added across seven hardening rounds).
   - `go build ./...` → exit 0 (no import cycle; whole module builds).
 
-### P3b — Live egress wiring (steps 1+2) — ☑ DONE (branch `feat/p3b-egress-wiring`, 2026-12-28); container (step 3) deferred
+### P3b — Live egress wiring (steps 1+2) — ☑ MERGED (→ `main` `19abf19`, 4 security rounds, 2026-12-28); container (step 3) deferred
 
 **Operator decisions (recorded to prevent drift):** scope = steps 1+2 only, opt-in;
 container deferred. Composition = **chain** the scope proxy in front of the recording
