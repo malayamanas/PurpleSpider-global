@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/malayamanas/PurpleSpider-global/agent"
@@ -62,6 +63,14 @@ func (s *Server) wireSandboxExec() {
 // requires: Docker reachable, an image configured, and a per-task scope proxy
 // (egress_scope_enforce on) to route egress through.
 func (s *Server) ensureTaskSandbox(taskID string) (*sandbox.Sandbox, string) {
+	// Serialise provisioning per task so two concurrent worker runs can't each
+	// start a container (duplicate-name conflict / orphan). The lock is held across
+	// the slow docker calls, but only for the SAME task.
+	mu, _ := s.sandboxProvision.LoadOrStore(taskID, &sync.Mutex{})
+	pm := mu.(*sync.Mutex)
+	pm.Lock()
+	defer pm.Unlock()
+
 	s.taskSandboxMu.Lock()
 	if sb := s.taskSandboxes[taskID]; sb != nil {
 		s.taskSandboxMu.Unlock()

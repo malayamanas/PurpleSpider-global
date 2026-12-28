@@ -212,9 +212,10 @@ type Server struct {
 	// taskSandboxes holds the per-task containerized-exec sandbox (P3b step 3),
 	// provisioned lazily on first worker exec when sandbox_exec is on, torn down
 	// with the task. Its own mutex: start/teardown shell out to docker.
-	taskSandboxes  map[string]*sandbox.Sandbox
-	taskSandboxMu  sync.Mutex
-	sandboxFailLog map[string]bool // de-dupes per-task provisioning-failure logs
+	taskSandboxes    map[string]*sandbox.Sandbox
+	taskSandboxMu    sync.Mutex
+	sandboxFailLog   map[string]bool // de-dupes per-task provisioning-failure logs
+	sandboxProvision sync.Map        // taskID → *sync.Mutex serialising that task's provisioning
 
 	// Cold task archives run through one persistent FIFO worker. The buffered wake
 	// channel coalesces enqueue bursts; the database remains the source of truth.
