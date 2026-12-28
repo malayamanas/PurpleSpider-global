@@ -17,7 +17,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ MERGED (4 security rounds); container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `main` `19abf19` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
 | P4 | "Copy for Agent" remediation hand-off | ☑ MERGED (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools; 2 security rounds) | merged → `main` `60c776e` |
-| P1 | Grey-box source-code ingestion | ☐ | — |
+| P1 | Grey-box source-code ingestion | ◑ full slice on branch `feat/p1-codescan` (codescan pkg + 5 worker tools + task repo field + wizard; host-side hygiene, container deferred); pre-merge | branch `feat/p1-codescan` |
 | P2 | Per-role test users → authZ matrix | ☐ | — |
 | P5 | Vulnerability chaining as findings | ☐ | — |
 | P6 | Benchmark & regression harness | ☐ | — |
@@ -375,6 +375,66 @@ warnings/infos only), `check:i18n` all 5 locales match.
 - Per-finding bulk "copy selected as prompts"; optional read-only MCP token distinct
   from the admin JWT; `list_findings` default to "open/actionable" statuses (today it
   returns all unless filtered).
+
+---
+
+## P1 — Grey-box source-code ingestion — ◑ FULL SLICE (branch `feat/p1-codescan`, 2026-12-28)
+
+Scope decided with the user: **host-side, hygiene-hardened** containment (true
+container isolation stays deferred to P3b step 3); **full P1 in one branch**
+(mount + read tools + code facts + correlation); **local path + git URL** source.
+
+- **`codescan/` package** — a confined, read-only, never-execute view of a repo:
+  - `repo.go` confinement: a path is refused unless its symlink-resolved form
+    equals the lexical in-root path (`resolved == abs`), so `..`, absolute inputs,
+    symlink files AND symlinked directories (e.g. a redirect to `.git` or an
+    ignored tree) are all rejected; `.git` components refused; hygiene caps
+    (file size, walk count, scan bytes, binary sniff). `ReadFile` (line ranges,
+    Lstat regular-only, ancestor-aware ignore) and `Search` (regex/substring,
+    path glob, context, skips non-regular entries so no symlink is followed).
+  - `ignore.go`: common-subset gitignore (`*`, `**`, `?`, `!`negation, dir-only,
+    anchoring; last match wins; dir rules also ignore contents). Exclusions match
+    case-insensitively (fail-closed on case-insensitive filesystems); negations
+    stay case-sensitive (so a `!Name` can't case-fold to widen access). Open fails
+    closed if an ignore file exists but is not a readable regular file. Known
+    limitation: no Unicode NFC/full-case-fold (it is defense-in-depth, not the
+    confinement boundary).
+  - `routes.go`: best-effort framework-aware route extraction (Go net/http+chi,
+    Express, Flask/FastAPI/Django, Spring, Rails).
+  - `clone.go`: hardened shallow git clone — transport allowlist (no `ext::`/
+    `file::`), hooks disabled, no submodules/credential-helpers, option-injection
+    refused; **`.git` stripped after clone** (no persisted remote URL/creds);
+    clone-failure output is **credential-redacted** before logging (known-URL +
+    greedy-to-last-`@` fallback) and a **generic** error is returned to the agent.
+- **Task integration**: `tasks.repo_spec` column end-to-end (db.Task, scan,
+  TaskCreateOptions, INSERT, server.Task, createTask) + the task-create wizard
+  "Source code (grey-box)" field (5-locale i18n).
+- **Per-task repo manager** (`server/codescan_tools.go`): `repoForTask` opens a
+  local path or git-clones a URL on first code-tool use (slow work off-lock),
+  cached per task; cloned into `code-cache/<id>` (NOT `tasks/<id>`, so clones
+  never ride into task archives); `forgetTaskRepo` reaps it with the task
+  (unconditional removal + numeric-id guard), and `purgeCodeCache` clears
+  crash-orphaned clones at startup.
+- **Worker tools** (default-bound to the `worker` agent, injected via hostTools):
+  `code_search`, `read_source`, `list_routes`, `record_code_fact`
+  (kind=fact, source=code), `link_finding_source` (correlate a live finding with
+  its source sink). Each reads the per-task repo from ctx RunInfo.
+
+**Security hardening (from review, 2026-12-28):** several rounds, all addressed —
+symlink-file escape in Search/Routes; `.git` read; ancestor-ignore in ReadFile;
+fail-open ignore loading; symlinked-dir redirect; case-insensitive bypass;
+negation case-folding; clone `.git`/credential persistence; clone-log credential
+leak; orphaned-clone retention. Build/vet/gofmt clean; `go test ./codescan/` green;
+`go test ./server/` green on clean Postgres (incl. code-tool tests); tsc=0,
+biome=0 errors, check:i18n all 5 locales match.
+
+**Deliberately deferred (own initiative):** true per-task containment — run repo
+access inside the per-task container and route the git clone through the task
+scope proxy with cloud-metadata/SSRF blocking — is **P3b step 3**; blocking
+private IPs here is intentionally NOT done because grey-box review legitimately
+targets internal git servers on private addresses. A separate encrypted
+credential field for private clones (instead of userinfo in the URL) is a
+follow-up.
 
 ---
 

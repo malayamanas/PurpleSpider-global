@@ -590,6 +590,7 @@ func (s *Server) forgetTaskAgents(id string) {
 	if sp != nil {
 		_ = sp.Close()
 	}
+	s.forgetTaskRepo(id)
 }
 
 func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
