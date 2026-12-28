@@ -312,20 +312,31 @@ happy path is verifiable).
 - Pure arg-construction unit-tested; a docker-gated integration test proves mount
   visibility, exec + exit codes, the no-direct-egress security property, teardown.
 
-**Remaining for the full feature (the Linux-targeted follow-up), each substantial:**
-- [ ] **Proxy sidecar**: with `--internal` the container has no egress at all; the
-      allowed path (only via the per-task scope proxy) needs a forwarder sidecar on
-      the task network. This also finally closes P1's clone/SSRF deferral (clone +
-      agent egress routed through the scope proxy at connect time).
+**Done since (on `main`):**
+- [x] **Egress sidecar** (`sandbox/container.go`): with `--internal` the container
+      has no egress; the allowed path is a small socat forwarder on a dedicated
+      per-task egress network (never the shared bridge), bridging the internal
+      network to the per-task scope proxy. Hardened (`--read-only`, non-root,
+      cap-drop, pids-limit), detached-context teardown, `ReapOrphans` at startup.
+      **Integration test proves the full model end-to-end in dev**: the task
+      container reaches a host service ONLY via the sidecar; direct internet stays
+      blocked — so the `container → scope proxy` leg is verified here too, not only
+      on Linux.
+- [x] **Settings backend**: `sandbox_exec` (bool, off) + `sandbox_image` (operator
+      image, no default) Manager getters/setters + startup load. Not yet consumed.
+
+**Remaining (the next, highest-risk increment — deserves fresh focus):**
 - [ ] **Symlink-safe file model (HIGH)**: the "file tools stay host, exec in
       container" split lets a container-planted symlink in the shared mount redirect
       host-side Read/Write/Edit out of the tree. Must be fixed (os.Root-based access,
       or run file tools in-container too) BEFORE wiring, or wiring introduces an escape.
 - [ ] **Bash swap**: norma exposes no exec-backend seam (`NewBash()` is fixed), so
-      exclude norma's Bash and provide a container-exec replacement while preserving
-      its output-capture / action-review / settlement behaviours. Settings
-      (`sandbox_exec`, `sandbox_image`) + per-task sandbox lifecycle + fail-closed
-      gating + teardown wiring land here.
+      exclude norma's Bash and provide a container-exec replacement (via the sandbox)
+      while preserving its output-capture / action-review / settlement behaviours.
+- [ ] **Per-task lifecycle + gating + UI**: `taskSandboxes` start/teardown gated on
+      `sandbox_exec` + Docker-available + image-set (fail-closed), torn down via
+      `forgetTaskAgents`; the proxy-target wired from the per-task scope proxy bound
+      to a container-reachable address; settings surfaced in the settings API + UI.
 - [ ] Route the built-in browser MCP through the per-task scope proxy (today it uses
       the shared recording proxy).
 
