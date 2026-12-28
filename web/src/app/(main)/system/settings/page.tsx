@@ -36,6 +36,7 @@ export default function SystemSettingsPage() {
     code: (chunks: React.ReactNode) => <span className="font-mono">{chunks}</span>,
   };
   const [trafficCapture, setTrafficCapture] = React.useState(false);
+  const [egressScope, setEgressScope] = React.useState(false);
   const [agentTrafficBinding, setAgentTrafficBinding] = React.useState(false);
   const [webSearch, setWebSearch] = React.useState(false);
   const [backend, setBackend] = React.useState("ddgs");
@@ -68,6 +69,7 @@ export default function SystemSettingsPage() {
 
   const apply = React.useCallback((s: Settings) => {
     setTrafficCapture(!!s.traffic_capture);
+    setEgressScope(!!s.egress_scope_enforce);
     setAgentTrafficBinding(!!s.agent_traffic_binding);
     setWebSearch(!!s.web_search_enabled);
     setBackend(s.web_search_backend || "ddgs");
@@ -145,6 +147,16 @@ export default function SystemSettingsPage() {
       .setSettings({ traffic_capture: v })
       .then(apply)
       .catch(() => setTrafficCapture(!v)) // revert on failure
+      .finally(() => setSaving(false));
+  };
+
+  const toggleEgressScope = (v: boolean) => {
+    setEgressScope(v); // optimistic
+    setSaving(true);
+    api
+      .setSettings({ egress_scope_enforce: v })
+      .then(apply)
+      .catch(() => setEgressScope(!v)) // revert on failure
       .finally(() => setSaving(false));
   };
 
@@ -316,6 +328,27 @@ export default function SystemSettingsPage() {
               checked={trafficCapture}
               disabled={!loaded || saving}
               onCheckedChange={toggleTraffic}
+            />
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              {t("egressScope.title")}
+            </CardTitle>
+            <CardDescription>{t.rich("egressScope.desc", richTags)}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="egress-scope" className="text-sm font-normal text-muted-foreground">
+              {egressScope ? t("egressScope.on") : t("egressScope.off")}
+            </Label>
+            <Switch
+              id="egress-scope"
+              checked={egressScope}
+              disabled={!loaded || saving}
+              onCheckedChange={toggleEgressScope}
             />
           </CardContent>
         </Card>

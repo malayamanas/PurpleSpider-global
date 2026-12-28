@@ -232,7 +232,11 @@ type Manager struct {
 	tasks       map[string]*Task
 	active      string
 	trafficOn   bool // 流量捕获开关（默认关；settings.traffic_capture）
-	llmRecOn    bool // LLM 录制开关（默认关；settings.llm_record）
+	// egressScopeOn gates P3b network-layer scope enforcement: when on, each task's
+	// agents egress through a per-task sandbox.AllowlistProxy bound to that task's
+	// intercept rules (chained in front of the recording proxy). Default off; opt-in.
+	egressScopeOn bool
+	llmRecOn      bool // LLM 录制开关（默认关；settings.llm_record）
 	// 联网搜索开关与来源（默认关；settings.web_search_*）。brave-free 需要 braveKey；tavily 需要 tavilyKey。
 	// webSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关。
 	webSearchOn      bool
@@ -250,6 +254,7 @@ type Manager struct {
 // Settings keys the UI toggles at runtime.
 const (
 	settingTrafficCapture      = "traffic_capture"
+	settingEgressScopeEnforce  = "egress_scope_enforce"
 	settingAgentTrafficBinding = "agent_traffic_binding"
 	settingWebSearchOn         = "web_search_enabled"
 	settingWebSearchBackend    = "web_search_backend"
@@ -425,6 +430,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// Asset auto-completion engine (§5): HTTP probes routed through the recording
 	// proxy (via m.ProxyAddr, which honors the traffic-capture toggle).
 	m.trafficOn = pg.GetBool(settingTrafficCapture, false)
+	// P3b egress scope enforcement (default off; opt-in). Read once here; takes
+	// effect for task-agent bundles built after it is toggled on.
+	m.egressScopeOn = pg.GetBool(settingEgressScopeEnforce, false)
 	// LLM 录制开关（默认关）。录制器每次调用时读取此标志。
 	m.llmRecOn = pg.GetBool(settingLLMRecord, false)
 	// Load persisted web-search config (default: off, ddgs).
@@ -467,6 +475,27 @@ func (m *Manager) TrafficEnabled() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.trafficOn
+}
+
+// EgressScopeEnforced reports whether P3b network-layer scope enforcement is on.
+func (m *Manager) EgressScopeEnforced() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.egressScopeOn
+}
+
+// SetEgressScopeEnforced persists and applies the egress-scope toggle. It takes
+// effect for task-agent bundles built after this call (existing cached bundles keep
+// their current egress wiring until they are rebuilt), matching the cautious opt-in
+// rollout: no running task's egress path is swapped mid-flight.
+func (m *Manager) SetEgressScopeEnforced(on bool) error {
+	if err := m.pg.SetBool(settingEgressScopeEnforce, on); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.egressScopeOn = on
+	m.mu.Unlock()
+	return nil
 }
 
 // SetTrafficEnabled persists and applies the traffic-capture toggle. Callers must

@@ -31,6 +31,7 @@ import (
 	"github.com/malayamanas/PurpleSpider-global/llmrec"
 	"github.com/malayamanas/PurpleSpider-global/notify"
 	"github.com/malayamanas/PurpleSpider-global/report"
+	"github.com/malayamanas/PurpleSpider-global/sandbox"
 	"github.com/malayamanas/PurpleSpider-global/traffic"
 )
 
@@ -194,6 +195,12 @@ type Server struct {
 	// the persisted current profile at every new LLM call.
 	taskAgentMu sync.Mutex
 	taskAgents  map[string]*taskAgentBundle
+	// taskProxies holds each task's egress scope proxy (P3b), keyed by task id and
+	// guarded by taskAgentMu. A proxy's lifetime is the TASK's, not the agent bundle's:
+	// it is reused across bundle rebuilds (its gate is live, so rules stay current) and
+	// closed only when the task is forgotten — so an unrelated agent rebuild never tears
+	// down a running task's egress. Empty when enforcement is off.
+	taskProxies map[string]*sandbox.AllowlistProxy
 
 	// Cold task archives run through one persistent FIFO worker. The buffered wake
 	// channel coalesces enqueue bursts; the database remains the source of truth.
@@ -235,7 +242,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
-		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1)}
+		taskAgents: map[string]*taskAgentBundle{}, taskProxies: map[string]*sandbox.AllowlistProxy{}, archiveWake: make(chan struct{}, 1)}
 	// First-run protection: cache the password hash and, while none is set, issue
 	// the console setup token (or apply PurpleSpider_ADMIN_PASSWORD) before any request.
 	s.bootstrapAuth()
@@ -3407,6 +3414,7 @@ func (s *Server) settingsPayload() map[string]any {
 	return map[string]any{
 		"output_language":          outputLang, // 사용자 대면 출력 언어(en/ko/zh/es/ja)
 		"traffic_capture":          s.m.TrafficEnabled(),
+		"egress_scope_enforce":     s.m.EgressScopeEnforced(),
 		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
 		"llm_record":               s.m.LLMRecordEnabled(),
 		"web_search_enabled":       on,
@@ -3477,6 +3485,7 @@ func (s *Server) pgDetectPython(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TrafficCapture      *bool `json:"traffic_capture"`
+		EgressScopeEnforce  *bool `json:"egress_scope_enforce"` // P3b 网络层范围强制（默认关）；对之后构建的任务 agent 生效
 		AgentTrafficBinding *bool `json:"agent_traffic_binding"`
 		LLMRecord           *bool `json:"llm_record"` // LLM 录制开关（默认关）；即时生效，无需重建 agent
 		// Web search. WebSearchEnabled/Backend toggle the tool + backend; BraveKey/TavilyKey
@@ -3649,6 +3658,20 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed = true
+		// Traffic capture determines the egress upstream (m.ProxyAddr), so a reused
+		// per-task scope proxy's captured upstream is now stale — rebuild from scratch.
+		s.evictAllTaskRuntime()
+	}
+	if req.EgressScopeEnforce != nil {
+		if err := s.m.SetEgressScopeEnforced(*req.EgressScopeEnforce); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		// Evict bundles AND per-task proxies atomically so the next run rebuilds under the
+		// new setting. Done directly rather than relying on the `changed`→applyLLM path,
+		// which only rebuilds when the LLM is configured — a security toggle must not
+		// depend on that.
+		s.evictAllTaskRuntime()
 	}
 	if req.GlobalProxy != nil {
 		// Validation failure (bad scheme/host) is a client error, not a 500.
@@ -3657,6 +3680,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed = true // capture-off egress is baked into agents at build time → rebuild
+		// The global proxy is the egress upstream when capture is off; evict so reused
+		// scope proxies pick up the new (or absent) upstream instead of a stale one.
+		s.evictAllTaskRuntime()
 	}
 	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.WebSearchProxy != nil {
 		// Fill unspecified fields from current state so a partial PUT doesn't reset them.

@@ -3122,6 +3122,12 @@
       "on": "On · Recording traffic and injecting the proxy",
       "off": "Off · No recording or proxy injection"
     },
+    "egressScope": {
+      "title": "Egress Scope Enforcement",
+      "desc": "When on, each task's agents egress through a per-task allowlist proxy chained in front of the recording proxy, enforcing the task's intercept rules (global + task) at the <b>network layer</b> for tools that honor the proxy (shell commands, WebFetch). Blocked egress is logged to the task activity feed. This is defense-in-depth on top of the prompt/graph layer — it is <b>not</b> a hard sandbox: a tool that ignores the proxy, or the built-in browser, can still reach the network directly. Full per-task isolation requires the ephemeral container step (planned).<br></br>When off (default), scope is enforced only at the prompt/graph layer. Takes effect for tasks whose agents are built after toggling.",
+      "on": "On · Enforcing task scope at the network layer",
+      "off": "Off · Scope enforced at the prompt layer only"
+    },
     "agentBinding": {
       "title": "Automatic Agent Traffic Binding",
       "desc": "Off by default. When on, the report agent that runs when a finding is recorded cross-checks existing HTTP requests/responses, links the relevant traffic, and then writes the report. <b>Inspecting packets and making extra tool calls increases token usage.</b><br></br>It can still report normally when the traffic is TCP, no packets were captured, or there is no matching traffic. This switch does not affect traffic capture, manual linking, or viewing saved evidence. It applies starting from the next round of agents, and turning it off immediately rejects new automatic links.",

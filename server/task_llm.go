@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"iter"
 	"log"
+	"net"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Autumn-27/norma/llm"
@@ -17,6 +20,7 @@ import (
 	"github.com/malayamanas/PurpleSpider-global/agent"
 	"github.com/malayamanas/PurpleSpider-global/db"
 	"github.com/malayamanas/PurpleSpider-global/llmrec"
+	"github.com/malayamanas/PurpleSpider-global/sandbox"
 )
 
 type taskAgentBundle struct {
@@ -543,10 +547,49 @@ func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 	return true
 }
 
+// invalidateTaskAgents drops all cached agent bundles so they rebuild (e.g. after an LLM
+// config change). It deliberately does NOT touch taskProxies: a per-task egress proxy
+// outlives bundle rebuilds (its gate is live, so it keeps enforcing current rules), so an
+// unrelated rebuild never tears down a running task's egress. Proxies are closed only
+// when the task is forgotten (forgetTaskAgents) or the egress upstream/enforcement setting
+// changes (evictAllTaskRuntime).
 func (s *Server) invalidateTaskAgents() {
 	s.taskAgentMu.Lock()
 	s.taskAgents = map[string]*taskAgentBundle{}
 	s.taskAgentMu.Unlock()
+}
+
+// evictAllTaskRuntime atomically drops all cached bundles AND all per-task proxies in a
+// single critical section (so agentsForTask can never observe a half-reset state), then
+// closes the old proxies after unlocking. Used when the egress *upstream* or the
+// enforcement setting changes (GlobalProxy / TrafficCapture / egress toggle) — anything
+// that invalidates a proxy's captured upstream — so the next run rebuilds from scratch.
+// (A plain LLM-config rebuild uses invalidateTaskAgents, which leaves proxies alone.)
+func (s *Server) evictAllTaskRuntime() {
+	s.taskAgentMu.Lock()
+	oldProxies := s.taskProxies
+	s.taskAgents = map[string]*taskAgentBundle{}
+	s.taskProxies = map[string]*sandbox.AllowlistProxy{}
+	s.taskAgentMu.Unlock()
+	for _, sp := range oldProxies {
+		if sp != nil {
+			_ = sp.Close()
+		}
+	}
+}
+
+// forgetTaskAgents removes a task's cached bundle AND closes its egress proxy. It is the
+// single per-task eviction path, so a proxy is never orphaned when a task is deleted or
+// archived (StopTask has already stopped the task's runs, so no in-flight egress is cut).
+func (s *Server) forgetTaskAgents(id string) {
+	s.taskAgentMu.Lock()
+	delete(s.taskAgents, id)
+	sp := s.taskProxies[id]
+	delete(s.taskProxies, id)
+	s.taskAgentMu.Unlock()
+	if sp != nil {
+		_ = sp.Close()
+	}
 }
 
 func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
@@ -599,8 +642,175 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 		runtime: goalRuntime, plannerRuntime: plannerRuntime, workerRuntime: workerRuntime,
 		mainRuntime: mainRuntime, pl: pl, wk: wk, main: main,
 	}
+	// P3b: when egress scope enforcement is on, stand a per-task allowlist proxy in
+	// front of the recording proxy and route all three agents' egress through it, so
+	// the task's intercept rules are enforced at the network layer (not just at the
+	// prompt/graph layer). On any setup failure we fall back to the direct recording
+	// proxy already wired above — enforcement is opt-in and must never break egress.
+	if s.m.EgressScopeEnforced() {
+		// Reuse the task's existing proxy across bundle rebuilds; build one on first use.
+		// (agentsForTask already holds taskAgentMu, which also guards taskProxies.)
+		if s.taskProxies == nil {
+			s.taskProxies = map[string]*sandbox.AllowlistProxy{}
+		}
+		sp := s.taskProxies[t.ID]
+		if sp == nil {
+			if built, _ := s.buildTaskScopeProxy(t); built != nil {
+				sp = built
+				s.taskProxies[t.ID] = sp
+			}
+		}
+		if sp != nil {
+			purl := sp.ProxyURL()
+			wk.SetProxy(purl, s.m.ProxyCACert())
+			pl.SetProxy(purl, s.m.ProxyCACert())
+			main.SetProxy(purl, s.m.ProxyCACert())
+		} else {
+			// Enforcement is ON but no scope proxy could start (e.g. no loopback port, or a
+			// configured upstream that can't be chained): fail CLOSED, never fall through to
+			// the direct recording proxy (unrestricted egress). Point the agents at a dead
+			// loopback so every egress attempt is refused, and DO NOT cache the bundle so the
+			// next call retries once the cause clears.
+			log.Printf("[egress-scope] task %s: enforcement on but proxy unavailable — failing closed (dead egress)", t.ID)
+			wk.SetProxy(deadEgressProxyURL, s.m.ProxyCACert())
+			pl.SetProxy(deadEgressProxyURL, s.m.ProxyCACert())
+			main.SetProxy(deadEgressProxyURL, s.m.ProxyCACert())
+			return bundle
+		}
+	}
 	s.taskAgents[t.ID] = bundle
 	return bundle
+}
+
+// deadEgressProxyURL is a loopback address with nothing listening: when egress scope
+// enforcement is on but no proxy could be started, agents are pointed here so every
+// outbound connection is refused (fail closed) rather than falling back to unrestricted
+// egress through the recording proxy.
+const deadEgressProxyURL = "http://127.0.0.1:1"
+
+// buildTaskScopeProxy builds and starts a per-task egress allowlist proxy bound to the
+// task's intercept rules, chained in front of the recording proxy (so allowed traffic
+// is still captured). It returns (nil, "") on any failure so the caller keeps the
+// direct recording-proxy wiring. Denied egress is logged to the task's activity feed.
+// denyAllScopeGate blocks every target. It is the fail-closed gate used when a task's
+// real scope cannot be loaded while enforcement is on: better to refuse all egress (and
+// log why) than to allow unrestricted egress.
+func denyAllScopeGate(reason string) sandbox.ScopeGate {
+	return sandbox.GateFunc(func(string, int, string) sandbox.Decision {
+		return sandbox.Decision{Allowed: false, Reason: "egress scope unavailable (fail-closed): " + reason}
+	})
+}
+
+// liveScopeGate is the per-task egress gate. It loads the CURRENT intercept rules on
+// each decision (behind a short TTL cache to bound DB load), so (a) it includes the
+// GLOBAL block rules exactly like the prompt-layer gate (db.CheckAssetsIntercept /
+// insertAssets: block = global ∪ task, allow = task), and (b) rule changes propagate to
+// already-running tasks within the TTL rather than only on a bundle rebuild. It fails
+// CLOSED: any rule-load error yields a deny-all gate for that window, then retries.
+//
+// It implements sandbox.DialGuard (via the delegate gate) so the proxy installs the
+// resolved-IP rebinding guard; the delegate is always a *scopeRuleGate from
+// sandbox.NewScopeGate, which carries CheckResolvedIP.
+type liveScopeGate struct {
+	s      *Server
+	taskID int64
+	ttl    time.Duration
+
+	mu     sync.Mutex
+	cached sandbox.ScopeGate
+	exp    time.Time
+}
+
+func (g *liveScopeGate) current() sandbox.ScopeGate {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cached != nil && time.Now().Before(g.exp) {
+		return g.cached
+	}
+	block, err1 := g.s.m.pg.ListAssetInterceptRules()
+	tb, ta, err2 := g.s.m.pg.Assets().TaskInterceptRulesSplit(g.taskID)
+	if err1 != nil || err2 != nil {
+		log.Printf("[egress-scope] task %d: load intercept rules (global=%v task=%v) — failing closed (deny-all)", g.taskID, err1, err2)
+		g.cached = denyAllScopeGate("intercept rules unavailable")
+	} else {
+		// block = global ∪ task (fail-closed union, matches the prompt layer); allow = task.
+		g.cached = sandbox.NewScopeGate(append(append([]db.AssetInterceptRule{}, block...), tb...), ta)
+	}
+	g.exp = time.Now().Add(g.ttl)
+	return g.cached
+}
+
+func (g *liveScopeGate) Check(host string, port int, rawURL string) sandbox.Decision {
+	return g.current().Check(host, port, rawURL)
+}
+
+func (g *liveScopeGate) CheckResolvedIP(ip net.IP, port int) sandbox.Decision {
+	if dg, ok := g.current().(sandbox.DialGuard); ok {
+		return dg.CheckResolvedIP(ip, port)
+	}
+	// A deny-all delegate (error window) has no DialGuard; fail closed.
+	return sandbox.Decision{Allowed: false, Reason: "egress scope unavailable (fail-closed)"}
+}
+
+// taskScopeGate returns the per-task live gate. It NEVER returns nil; on a bad task id
+// it returns a deny-all gate (enforcement on but unusable → fail closed).
+func (s *Server) taskScopeGate(t *Task) sandbox.ScopeGate {
+	taskID, err := strconv.ParseInt(t.ID, 10, 64)
+	if err != nil {
+		log.Printf("[egress-scope] task %s: bad task id (%v) — failing closed (deny-all)", t.ID, err)
+		return denyAllScopeGate("invalid task id")
+	}
+	return &liveScopeGate{s: s, taskID: taskID, ttl: 2 * time.Second}
+}
+
+func (s *Server) buildTaskScopeProxy(t *Task) (*sandbox.AllowlistProxy, string) {
+	proxy := sandbox.NewAllowlistProxy(s.taskScopeGate(t))
+	upstream := s.m.ProxyAddr()
+	// Chain to the recording proxy. An empty upstream (capture off, no global proxy) means
+	// no upstream is configured → run standalone (enforce directly, no recording).
+	// But if an upstream IS configured and cannot be chained (e.g. a socks5/https global
+	// proxy — unsupported by the http-only chain), fail CLOSED rather than bypass it:
+	// running standalone would leak the real source IP past a configured egress proxy and
+	// skip recording. SetUpstreamProxy("") never errors.
+	if err := proxy.SetUpstreamProxy(upstream); err != nil {
+		log.Printf("[egress-scope] task %s: configured upstream %s cannot be chained (%v) — failing closed", t.ID, redactProxyURL(upstream), err)
+		return nil, ""
+	}
+	expID := t.ExpID
+	pg := s.m.pg
+	proxy.OnEvent = func(ev sandbox.EgressEvent) {
+		if ev.Allowed {
+			return // only denials are high-signal; allows are captured by the recording proxy
+		}
+		// Must not block the proxy request goroutine: log the denial asynchronously.
+		go func() {
+			_, _ = pg.Exploration(expID).AppendActivity(db.Activity{
+				Worker:  "egress-guard",
+				Kind:    "egress_denied",
+				IsError: true,
+				Summary: fmt.Sprintf("egress blocked by scope: %s %s:%d — %s", ev.Method, ev.Host, ev.Port, ev.Reason),
+			})
+		}()
+	}
+	addr, err := proxy.Start("127.0.0.1:0")
+	if err != nil {
+		log.Printf("[egress-scope] task %s: start proxy: %v", t.ID, err)
+		return nil, ""
+	}
+	log.Printf("[egress-scope] task %s: enforcing scope at %s (upstream=%s)", t.ID, addr, redactProxyURL(s.m.ProxyAddr()))
+	return proxy, proxy.ProxyURL()
+}
+
+// redactProxyURL renders a proxy URL for logs without any embedded credentials.
+func redactProxyURL(raw string) string {
+	if raw == "" {
+		return "(none)"
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "(set)"
+	}
+	return u.Redacted()
 }
 
 func (s *Server) syncTaskLLMState(pt *db.Task) {

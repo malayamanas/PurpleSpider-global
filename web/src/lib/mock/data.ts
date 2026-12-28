@@ -3452,6 +3452,7 @@ export const tools: Tool[] = [
 // ── Settings ─────────────────────────────────────────────────────────────────
 export const settings: Settings = {
   traffic_capture: true,
+  egress_scope_enforce: false,
   agent_traffic_binding: false,
   llm_record: false,
   web_search_enabled: true,
