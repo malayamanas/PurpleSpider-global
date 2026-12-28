@@ -3135,6 +3135,16 @@
       "on": "Activado · Aplicando el alcance de la tarea en la capa de red",
       "off": "Desactivado · Alcance aplicado solo en la capa de prompt"
     },
+    "sandboxExec": {
+          "title": "Ejecución en contenedor (sandbox)",
+          "desc": "Experimental, desactivado por defecto. Cuando está activo, los comandos de shell del worker de cada tarea se ejecutan dentro de un contenedor efímero por tarea sin salida de red directa —todo el tráfico se fuerza a través del proxy de alcance de la tarea— como usuario sin privilegios y con capacidades retiradas; las herramientas de archivos se confinan al directorio de ejecución. Requiere Docker, una imagen configurada y el «Refuerzo de alcance de salida» activado. <b>Falla cerrado</b>: si no se puede aprovisionar un sandbox, los comandos de shell dan error en vez de ejecutarse en el host. Se aplica a las tareas cuyos agentes se construyen tras el cambio.",
+          "on": "Activado · el shell del worker corre en un contenedor por tarea",
+          "off": "Desactivado · el shell del worker corre en el host",
+          "imageLabel": "Imagen del sandbox",
+          "imagePlaceholder": "p. ej. registry.example.com/pentest:tag",
+          "imageSave": "Guardar",
+          "imageHint": "Imagen de contenedor usada para la ejecución (debe contener las herramientas que el agente necesita). No se incluye una por defecto; el operador la proporciona y confía en ella. Fíjala por digest cuando sea posible."
+    },
     "agentBinding": {
       "title": "Vinculación automática de tráfico del agente",
       "desc": "Desactivado de forma predeterminada. Cuando está activado, el agente de informes que se ejecuta cuando se registra una vulnerabilidad coteja las solicitudes/respuestas HTTP existentes, vincula el tráfico correspondiente y luego redacta el informe. <b>Inspeccionar paquetes y realizar llamadas adicionales a herramientas aumenta el consumo de tokens.</b><br></br>También puede generar informes con normalidad cuando el tráfico es TCP, no se capturaron paquetes o no hay tráfico coincidente. Este interruptor no afecta a la captura de tráfico, la vinculación manual ni la consulta de evidencias guardadas. Se aplica a partir de la siguiente ronda de agentes y, al desactivarlo, se rechazan de inmediato las nuevas vinculaciones automáticas.",

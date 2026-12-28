@@ -3135,6 +3135,16 @@
       "on": "开 · 在网络层强制任务范围",
       "off": "关 · 仅在提示层强制范围"
     },
+    "sandboxExec": {
+          "title": "容器化执行（沙箱）",
+          "desc": "实验功能，默认关闭。开启后，每个任务的 worker shell 命令在每任务的临时容器内运行，容器无直接出网——全部流量强制经任务范围代理——以非 root、丢弃能力的用户身份运行；文件工具受限于运行目录。需要 Docker、已配置镜像，且已开启「出口范围强制」。<b>失败即关闭</b>：无法置备沙箱时 shell 命令报错而非落到宿主机。对切换之后构建 agent 的任务生效。",
+          "on": "开 · worker shell 在每任务容器内运行",
+          "off": "关 · worker shell 在宿主机运行",
+          "imageLabel": "沙箱镜像",
+          "imagePlaceholder": "例如 registry.example.com/pentest:tag",
+          "imageSave": "保存",
+          "imageHint": "用于执行的容器镜像（需包含 agent 所需工具）。不内置默认镜像；由运营方自备并信任。尽量按 digest 固定。"
+    },
     "agentBinding": {
       "title": "Agent 自动绑定流量",
       "desc": "默认关闭。开启后，漏洞入库时触发的报告 Agent 会核对已有 HTTP 请求/响应，关联对应流量后再编写报告。<b>查阅数据包及额外的工具调用会增加 Token 消耗。</b><br></br>TCP、未抓包或没有匹配流量时仍可正常上报。此开关不影响流量捕获、人工绑定及已保存证据的查看。 对下一轮 Agent 生效；关闭后会立即拒绝新的自动绑定。",
