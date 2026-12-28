@@ -3,6 +3,7 @@ package codescan
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,15 +37,19 @@ func TestValidateCloneURL(t *testing.T) {
 }
 
 func TestRedactURLCreds(t *testing.T) {
-	cases := map[string]string{
-		"fatal: could not read from https://alice:s3cr3t@github.com/o/r.git": "fatal: could not read from https://[redacted]@github.com/o/r.git",
-		"ssh://git@host/r":             "ssh://[redacted]@host/r", // any userinfo is stripped
-		"no url here":                  "no url here",
-		"https://tok@gitlab.int/x.git": "https://[redacted]@gitlab.int/x.git",
+	cases := []struct{ in, raw, want string }{
+		{"fatal: could not read from https://alice:s3cr3t@github.com/o/r.git", "https://alice:s3cr3t@github.com/o/r.git", "fatal: could not read from https://[redacted]@github.com/o/r.git"},
+		// Password containing '@' must be fully redacted (greedy to the last '@').
+		{"err: https://u:p@ss@host/x.git failed", "https://u:p%40ss@host/x.git", "err: https://[redacted]@host/x.git failed"},
+		{"no url here", "", "no url here"},
+		{"https://tok@gitlab.int/x.git", "https://tok@gitlab.int/x.git", "https://[redacted]@gitlab.int/x.git"},
 	}
-	for in, want := range cases {
-		if got := redactURLCreds(in); got != want {
-			t.Errorf("redactURLCreds(%q) = %q, want %q", in, got, want)
+	for _, c := range cases {
+		if got := redactURLCreds(c.in, c.raw); got != c.want {
+			t.Errorf("redactURLCreds(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if strings.Contains(redactURLCreds(c.in, c.raw), "s3cr3t") {
+			t.Errorf("password leaked for %q", c.in)
 		}
 	}
 }

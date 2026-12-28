@@ -26,12 +26,31 @@ var cloneAllowedSchemes = map[string]bool{
 // ErrBadCloneURL is returned for a clone URL we refuse before invoking git.
 var ErrBadCloneURL = errors.New("codescan: unsupported or unsafe clone URL")
 
-// urlCredsRe matches the userinfo (user[:password]@) of any scheme://...@host URL.
-var urlCredsRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s'"]*@`)
+// urlCredsRe matches the userinfo of any scheme://userinfo@host URL. The authority
+// body is greedy up to the LAST '@' before a path/space, so a password containing
+// '@' (e.g. p@ss) is still fully redacted — a non-greedy class would stop at the
+// first '@' and leak the remainder.
+var urlCredsRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s]*@`)
 
-// redactURLCreds removes embedded credentials from any URL in s before it is
-// logged, so git's diagnostic output cannot leak a clone URL's user:password.
-func redactURLCreds(s string) string {
+// redactURLCreds removes embedded credentials from git output before it is logged.
+// It first redacts the KNOWN clone URL exactly (parse it, blank userinfo and query,
+// and blank the raw userinfo / decoded password wherever they appear), then applies
+// the regex as a fallback for any other URL in the text.
+func redactURLCreds(s, rawURL string) string {
+	if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && u.User != nil {
+		san := *u
+		san.User = url.User("[redacted]")
+		san.RawQuery = ""
+		if full := strings.TrimSpace(rawURL); full != "" {
+			s = strings.ReplaceAll(s, full, san.String())
+		}
+		if raw := u.User.String(); raw != "" {
+			s = strings.ReplaceAll(s, raw, "[redacted]")
+		}
+		if pw, ok := u.User.Password(); ok && pw != "" {
+			s = strings.ReplaceAll(s, pw, "[redacted]")
+		}
+	}
 	return urlCredsRe.ReplaceAllString(s, "$1[redacted]@")
 }
 
@@ -113,7 +132,7 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 	// output can echo the clone URL, which may carry embedded credentials.
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = os.RemoveAll(dstDir)
-		log.Printf("[codescan] git clone failed (dst=%s): %v: %s", dstDir, err, redactURLCreds(strings.TrimSpace(string(out))))
+		log.Printf("[codescan] git clone failed (dst=%s): %v: %s", dstDir, err, redactURLCreds(strings.TrimSpace(string(out)), rawURL))
 		return nil, errors.New("codescan: git clone failed (see server log for detail)")
 	}
 	// Strip VCS metadata: .git/config persists the remote URL (possibly
