@@ -66,6 +66,21 @@ func TestRunArgs(t *testing.T) {
 	}
 }
 
+func TestServerSupportsGatewayIsolation(t *testing.T) {
+	supported := []string{"27.1", "27.1.0", "29.8.1", "28.0.0", "v30.0", "100.0"}
+	for _, v := range supported {
+		if !serverSupportsGatewayIsolation(v) {
+			t.Errorf("version %q should be supported", v)
+		}
+	}
+	unsupported := []string{"27.0", "27.0.3", "26.1.4", "20.10.7", "", "garbage", "1"}
+	for _, v := range unsupported {
+		if serverSupportsGatewayIsolation(v) {
+			t.Errorf("version %q should be unsupported (fail closed)", v)
+		}
+	}
+}
+
 // Integration: requires a reachable docker daemon. Proves the substrate — start,
 // mount visibility, exec, the no-direct-internet security property, teardown.
 func TestSandboxLifecycleIntegration(t *testing.T) {

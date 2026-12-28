@@ -80,8 +80,10 @@ func sandboxName(taskID string) string {
 // this network; see the step-3 wiring). A no-masquerade bridge is NOT used: it
 // still leaves the gateway/host and LAN reachable. gateway_mode_ipv4=isolated
 // additionally removes the host-side gateway address from the bridge, so the
-// container cannot reach host services on the gateway IP either (Docker 27.1+;
-// older engines reject the option and Start fails closed).
+// container cannot reach host services on the gateway IP either. Requires Docker
+// 27.1+, which older engines silently IGNORE — so Start version-gates explicitly
+// (serverSupportsGatewayIsolation) and fails closed below it, rather than relying
+// on the create call to reject the option.
 func networkCreateArgs(name string) []string {
 	return []string{
 		"network", "create",
@@ -139,6 +141,16 @@ func Start(ctx context.Context, o Options) (*Sandbox, error) {
 	if !DockerAvailable(ctx) {
 		return nil, ErrDockerUnavailable
 	}
+	// The egress guarantee depends on gateway_mode_ipv4=isolated, which older
+	// engines SILENTLY IGNORE (network create does not error on an unknown -o).
+	// Gate explicitly on the server version so the isolation is real, not assumed.
+	ver, verErr := dockerServerVersion(ctx)
+	if verErr != nil {
+		return nil, fmt.Errorf("sandbox: cannot determine docker version (failing closed): %w", verErr)
+	}
+	if !serverSupportsGatewayIsolation(ver) {
+		return nil, fmt.Errorf("sandbox: docker %s is too old for isolated gateway mode (need >= %d.%d); refusing to run without egress isolation", ver, minGwMajor, minGwMinor)
+	}
 	user, err := hostOwnerUserSpec(o.HostDir)
 	if err != nil {
 		return nil, err // includes refusal to run as root (uid 0)
@@ -163,6 +175,44 @@ func Start(ctx context.Context, o Options) (*Sandbox, error) {
 // maxExecOutput caps the combined stdout+stderr Exec buffers in the host process,
 // so a command emitting unbounded output cannot exhaust server memory.
 const maxExecOutput = 1 << 20 // 1 MiB
+
+// minGwMajor/minGwMinor is the first Docker Engine release supporting
+// gateway_mode_ipv4=isolated (Docker 27.1).
+const (
+	minGwMajor = 27
+	minGwMinor = 1
+)
+
+// dockerServerVersion returns the daemon's server version string (e.g. "29.8.1").
+func dockerServerVersion(ctx context.Context) (string, error) {
+	out, err := runDocker(ctx, "version", "--format", "{{.Server.Version}}")
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(out)
+	if v == "" {
+		return "", errors.New("empty docker server version")
+	}
+	return v, nil
+}
+
+// serverSupportsGatewayIsolation reports whether ver (major.minor[.patch]) is at
+// least the release supporting isolated gateway mode. An unparseable version is
+// treated as unsupported (fail closed).
+func serverSupportsGatewayIsolation(ver string) bool {
+	var major, minor int
+	ver = strings.TrimPrefix(strings.TrimSpace(ver), "v")
+	if n, err := fmt.Sscanf(ver, "%d.%d", &major, &minor); err != nil || n < 2 {
+		if n2, err2 := fmt.Sscanf(ver, "%d", &major); err2 != nil || n2 < 1 {
+			return false
+		}
+		minor = 0
+	}
+	if major != minGwMajor {
+		return major > minGwMajor
+	}
+	return minor >= minGwMinor
+}
 
 // hostOwnerUserSpec returns "uid:gid" of the host directory's owner, so the
 // container runs as that unprivileged user against the writable bind mount. It
