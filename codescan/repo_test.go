@@ -1,0 +1,172 @@
+package codescan
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// buildRepo lays out a temp repo and returns its root.
+func buildRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeF := func(rel, content string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeF(".gitignore", "*.log\nsecret.txt\nvendor/\n")
+	writeF("main.go", "package main\n\nfunc login() {} // TODO auth\nfunc main() {}\n")
+	writeF("app/handler.go", "package app\n// needle: sql injection here\nvar q = \"SELECT\"\n")
+	writeF("app.log", "ignored log line needle\n")
+	writeF("secret.txt", "API_KEY=needle\n")
+	writeF("vendor/lib.go", "package vendor // needle vendored\n")
+	writeF("docs/readme.md", "docs\n")
+	// A binary file (contains NUL).
+	if err := os.WriteFile(filepath.Join(root, "bin.dat"), []byte{'a', 0, 'b', 'c'}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestOpenRejectsNonDir(t *testing.T) {
+	root := buildRepo(t)
+	if _, err := Open(filepath.Join(root, "main.go")); err == nil {
+		t.Error("Open on a file should fail")
+	}
+	if _, err := Open(""); err == nil {
+		t.Error("Open on empty path should fail")
+	}
+}
+
+func TestResolveConfinement(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "../" is neutralised to the root namespace: resolve confines (doesn't check
+	// existence), so the result must still be within root, never the real /etc/passwd.
+	got, err := r.resolve("../../../etc/passwd")
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrEscapes) {
+			t.Errorf(".. traversal: unexpected error %v", err)
+		}
+	} else if !within(r.Root, got) {
+		t.Errorf(".. traversal escaped root: %q", got)
+	}
+	// A symlink pointing outside the root must be refused.
+	outside := filepath.Join(t.TempDir(), "target.txt")
+	if err := os.WriteFile(outside, []byte("secret outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(r.Root, "escape")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := r.resolve("escape"); !errors.Is(err, ErrEscapes) {
+		t.Errorf("symlink escape: got %v, want ErrEscapes", err)
+	}
+	// A normal in-root file resolves.
+	if _, err := r.resolve("main.go"); err != nil {
+		t.Errorf("main.go should resolve: %v", err)
+	}
+}
+
+func TestReadFile(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whole small file.
+	res, err := r.ReadFile("main.go", 0, 0)
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	if !strings.Contains(res.Content, "func login()") || res.Start != 1 {
+		t.Errorf("unexpected content: %+v", res)
+	}
+	// Line range.
+	res, err = r.ReadFile("main.go", 3, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(res.Content) != "func login() {} // TODO auth" {
+		t.Errorf("line-range content = %q", res.Content)
+	}
+	// Ignored, binary, missing.
+	if _, err := r.ReadFile("app.log", 0, 0); !errors.Is(err, ErrIgnored) {
+		t.Errorf("app.log: got %v, want ErrIgnored", err)
+	}
+	if _, err := r.ReadFile("secret.txt", 0, 0); !errors.Is(err, ErrIgnored) {
+		t.Errorf("secret.txt: got %v, want ErrIgnored", err)
+	}
+	if _, err := r.ReadFile("bin.dat", 0, 0); !errors.Is(err, ErrBinary) {
+		t.Errorf("bin.dat: got %v, want ErrBinary", err)
+	}
+	if _, err := r.ReadFile("nope.go", 0, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("nope.go: got %v, want ErrNotFound", err)
+	}
+}
+
+func TestSearchHonoursIgnoreAndBinary(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.Search(SearchOptions{Query: "needle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotPaths := map[string]bool{}
+	for _, h := range res.Hits {
+		gotPaths[h.Path] = true
+	}
+	// app/handler.go matches; app.log, secret.txt, vendor/ are ignored; bin.dat is binary.
+	if !gotPaths["app/handler.go"] {
+		t.Errorf("expected hit in app/handler.go, got %v", gotPaths)
+	}
+	for _, bad := range []string{"app.log", "secret.txt", "vendor/lib.go"} {
+		if gotPaths[bad] {
+			t.Errorf("ignored file %q must not be searched", bad)
+		}
+	}
+}
+
+func TestSearchPathGlobAndRegex(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.Search(SearchOptions{Query: `func \w+\(`, Regex: true, PathGlob: "*.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) == 0 {
+		t.Fatal("regex search found nothing")
+	}
+	for _, h := range res.Hits {
+		if !strings.HasSuffix(h.Path, ".go") {
+			t.Errorf("path_glob *.go leaked %q", h.Path)
+		}
+	}
+}
+
+func TestSearchMaxHitsTruncates(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.Search(SearchOptions{Query: "package", MaxHits: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 1 || !res.Truncated {
+		t.Errorf("want 1 hit + truncated, got %d hits truncated=%v", len(res.Hits), res.Truncated)
+	}
+}
