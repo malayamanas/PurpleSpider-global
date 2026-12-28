@@ -21,49 +21,70 @@ func callT(t *testing.T, tool actool.CoreTool, args string) actool.Result {
 	return r
 }
 
+// runRoot sets up a mount dir with a run subdir and returns (mount, sub, runDir).
+func runRoot(t *testing.T) (string, string, string) {
+	t.Helper()
+	mount := t.TempDir()
+	sub := "i1"
+	runDir := filepath.Join(mount, sub)
+	if err := os.Mkdir(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return mount, sub, runDir
+}
+
 func TestSandboxFileToolsRoundTrip(t *testing.T) {
-	dir := t.TempDir()
+	mount, sub, runDir := runRoot(t)
 	// Write, then Read.
-	if r := callT(t, sandboxWriteTool(dir), `{"file_path":"sub/a.txt","content":"line1\nline2\n"}`); r.IsError {
+	if r := callT(t, sandboxWriteTool(mount, sub), `{"file_path":"sub/a.txt","content":"line1\nline2\n"}`); r.IsError {
 		t.Fatalf("write: %s", r.Flatten())
 	}
-	r := callT(t, sandboxReadTool(dir), `{"file_path":"sub/a.txt"}`)
+	r := callT(t, sandboxReadTool(mount, sub), `{"file_path":"sub/a.txt"}`)
 	if r.IsError || !strings.Contains(r.Flatten(), "line1") || !strings.Contains(r.Flatten(), "     1\t") {
 		t.Errorf("read: %s", r.Flatten())
 	}
 	// Edit unique match.
-	if r := callT(t, sandboxEditTool(dir), `{"file_path":"sub/a.txt","old_string":"line1","new_string":"LINE1"}`); r.IsError {
+	if r := callT(t, sandboxEditTool(mount, sub), `{"file_path":"sub/a.txt","old_string":"line1","new_string":"LINE1"}`); r.IsError {
 		t.Fatalf("edit: %s", r.Flatten())
 	}
-	if r := callT(t, sandboxReadTool(dir), `{"file_path":"sub/a.txt"}`); !strings.Contains(r.Flatten(), "LINE1") {
+	if r := callT(t, sandboxReadTool(mount, sub), `{"file_path":"sub/a.txt"}`); !strings.Contains(r.Flatten(), "LINE1") {
 		t.Errorf("edit not applied: %s", r.Flatten())
 	}
 	// Edit non-unique fails.
-	_ = os.WriteFile(filepath.Join(dir, "dup.txt"), []byte("x x"), 0o644)
-	if r := callT(t, sandboxEditTool(dir), `{"file_path":"dup.txt","old_string":"x","new_string":"y"}`); !r.IsError {
+	_ = os.WriteFile(filepath.Join(runDir, "dup.txt"), []byte("x x"), 0o644)
+	if r := callT(t, sandboxEditTool(mount, sub), `{"file_path":"dup.txt","old_string":"x","new_string":"y"}`); !r.IsError {
 		t.Errorf("non-unique edit should fail: %s", r.Flatten())
 	}
 	// LS.
-	if r := callT(t, sandboxLSTool(dir), `{"path":"sub"}`); r.IsError || !strings.Contains(r.Flatten(), "a.txt") {
+	if r := callT(t, sandboxLSTool(mount, sub), `{"path":"sub"}`); r.IsError || !strings.Contains(r.Flatten(), "a.txt") {
 		t.Errorf("ls: %s", r.Flatten())
 	}
 }
 
-// os.Root confinement: a symlink inside the run dir pointing outside must not be
-// readable, and ".." cannot escape.
+// Confinement: a symlink inside the run dir pointing outside is refused, ".."
+// cannot escape, AND a symlinked run dir itself (swapped by the container) is
+// refused because the run subdir is resolved beneath the stable mount root.
 func TestSandboxFileToolsConfinement(t *testing.T) {
-	dir := t.TempDir()
+	mount, sub, runDir := runRoot(t)
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	_ = os.WriteFile(outside, []byte("TOPSECRET"), 0o644)
-	if err := os.Symlink(outside, filepath.Join(dir, "escape")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(runDir, "escape")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if r := callT(t, sandboxReadTool(dir), `{"file_path":"escape"}`); !r.IsError || strings.Contains(r.Flatten(), "TOPSECRET") {
+	if r := callT(t, sandboxReadTool(mount, sub), `{"file_path":"escape"}`); !r.IsError || strings.Contains(r.Flatten(), "TOPSECRET") {
 		t.Errorf("symlink escape must be refused: %s", r.Flatten())
 	}
-	// ".." is neutralised into the root namespace (not an escape, just not found).
-	if r := callT(t, sandboxReadTool(dir), `{"file_path":"../../../etc/passwd"}`); !r.IsError {
+	if r := callT(t, sandboxReadTool(mount, sub), `{"file_path":"../../../etc/passwd"}`); !r.IsError {
 		t.Errorf("'..' traversal must not read outside root: %s", r.Flatten())
+	}
+
+	// A container-planted symlink SWAP of the run dir itself must be refused.
+	mount2 := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(mount2, "evilsub")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if r := callT(t, sandboxWriteTool(mount2, "evilsub"), `{"file_path":"x.txt","content":"pwned"}`); !r.IsError {
+		t.Errorf("writing through a symlinked run dir must be refused: %s", r.Flatten())
 	}
 }
 
@@ -113,7 +134,7 @@ func TestSandboxExecToolsExcludesHostDefaults(t *testing.T) {
 }
 
 func TestDropToolsByName(t *testing.T) {
-	tools := []actool.CoreTool{sandboxBashTool(&mockRunner{}), sandboxReadTool(t.TempDir())}
+	tools := []actool.CoreTool{sandboxBashTool(&mockRunner{}), sandboxReadTool(t.TempDir(), "i1")}
 	got := dropToolsByName(tools, "Bash")
 	for _, tl := range got {
 		if tl.Name() == "Bash" {

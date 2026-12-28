@@ -289,6 +289,17 @@ func ensureRunDir(base string, taskID, intentID int64) string {
 // cmdOutDir is the SDK large-tool-output spill dir under an agent's run dir.
 func cmdOutDir(dir string) string { return filepath.Join(dir, "cmd-output") }
 
+// sandboxCmdOutDir returns the tool-output spill dir. Normally it lives under the
+// run dir; in sandbox mode the run dir is bind-mounted into the container, so the
+// spill dir is placed OUTSIDE the mount (under <workDir>/cmd-output/...) so a
+// container process cannot read or tamper with captured host-side output.
+func sandboxCmdOutDir(sandboxActive bool, workDir string, taskID, intentID int64, runDir string) string {
+	if !sandboxActive {
+		return cmdOutDir(runDir)
+	}
+	return filepath.Join(workDir, "cmd-output", fmt.Sprintf("%d", taskID), fmt.Sprintf("i%d", intentID))
+}
+
 func workerSystem(proxyAddr, caCert, dataDir, runDir string) string {
 	body := renderSystem("worker", workerDefaultTmpl, WorkerVars{ProxyAddr: proxyAddr, DataDir: dataDir, Now: nowStr()})
 	// caCert is present only when the recording MITM is on, which is exactly when
@@ -483,9 +494,15 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// clamped(被任务 deadline 夹逼)时用 PromptByReason:因超时=任务到点→任务超时词,
 		// 因步数=夹逼窗口内步数先耗尽→回落 per-run 词。非 clamped 维持纯 per-run。
 		Settlement: settle,
+		// In sandbox mode disable the SDK background-task tools (TaskOutput/TaskStop/
+		// TaskList/Monitor): they manage host background processes and would be an
+		// uncontained execution path alongside the contained Bash.
+		DisableBackgroundTasks: sandboxActive,
 		// large tool output spills to cmd-output/ with a head + pointer (SDK tool.Capture);
 		// full output preserved on disk. 截断上限用 SDK 默认(30000 字符)。
-		ToolOutputDir: cmdOutDir(runDir),
+		// In sandbox mode the spill dir is OUTSIDE the container bind mount so the
+		// container cannot tamper with already-captured output.
+		ToolOutputDir: sandboxCmdOutDir(sandboxActive, w.workDir, taskID, intent.ID, runDir),
 		Compaction:    compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
 		Todos:         actool.NewTodoStore(),                  // 会话级临时待办（TodoWrite），纯规划用，退出即丢
 		NonStreaming:  w.nonStreaming(),                       // 该 profile 选非流式时走 Provider.Complete

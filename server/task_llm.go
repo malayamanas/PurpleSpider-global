@@ -811,16 +811,14 @@ func (s *Server) buildTaskScopeProxy(t *Task) (*sandbox.AllowlistProxy, string) 
 			})
 		}()
 	}
-	// Bind loopback normally; when containerized exec is on the sandbox container
-	// must reach this proxy (via host.docker.internal / the docker gateway), so bind
-	// all interfaces. The proxy still enforces the task's scope, so exposure is
-	// limited to the task's allowed targets. (Binding the specific docker bridge
-	// gateway IP instead of 0.0.0.0 is a hardening follow-up.)
-	bindAddr := "127.0.0.1:0"
-	if s.m.SandboxExecEnabled() {
-		bindAddr = "0.0.0.0:0"
-	}
-	addr, err := proxy.Start(bindAddr)
+	// Always bind loopback — never expose the proxy on non-loopback interfaces. The
+	// sandbox's egress sidecar reaches it via host.docker.internal, which routes to
+	// host loopback on Docker Desktop / Colima (verified). On a Linux same-host
+	// deployment host.docker.internal maps to the bridge gateway (not loopback), so
+	// the sidecar cannot reach a loopback proxy there — sandbox egress fails CLOSED
+	// until a Linux reachability path (gateway-bound proxy or a unix-socket relay)
+	// lands; that is a documented step-3 follow-up, chosen over exposing the proxy.
+	addr, err := proxy.Start("127.0.0.1:0")
 	if err != nil {
 		log.Printf("[egress-scope] task %s: start proxy: %v", t.ID, err)
 		return nil, ""

@@ -40,15 +40,20 @@ type SandboxRunner interface {
 var SandboxFor func(ctx context.Context, agentKey string) SandboxRunner
 
 // sandboxExecTools returns the contained tool set (Bash + file tools) plus the
-// names of default tools they replace, for a run whose root host directory is
-// runDir and whose sandbox is runner.
+// names of default tools they replace, for a run whose host directory is runDir
+// and whose sandbox is runner. The file tools confine to runDir by opening the
+// STABLE mount point (its parent, tasks/<taskID>, which the container cannot
+// replace from inside) and resolving the run subdir beneath it — so a
+// container-planted symlink swap of the run dir cannot redirect a host file op.
 func sandboxExecTools(runner SandboxRunner, runDir string) (tools []actool.CoreTool, excludeDefaults []string) {
+	mountDir := filepath.Dir(runDir)
+	sub := filepath.Base(runDir)
 	tools = []actool.CoreTool{
 		sandboxBashTool(runner),
-		sandboxReadTool(runDir),
-		sandboxWriteTool(runDir),
-		sandboxEditTool(runDir),
-		sandboxLSTool(runDir),
+		sandboxReadTool(mountDir, sub),
+		sandboxWriteTool(mountDir, sub),
+		sandboxEditTool(mountDir, sub),
+		sandboxLSTool(mountDir, sub),
 	}
 	// Drop every host exec/file default — the agent gets only the contained ones.
 	excludeDefaults = []string{"Bash", "Read", "Write", "Edit", "LS", "MultiEdit", "Glob", "Grep"}
@@ -110,12 +115,21 @@ func sandboxBashTool(runner SandboxRunner) actool.CoreTool {
 
 // --- os.Root-confined host file tools ---
 
-// openRunRoot opens runDir as an os.Root, confining all file access beneath it.
-func openRunRoot(runDir string) (*os.Root, error) {
-	if strings.TrimSpace(runDir) == "" {
+// openRunRoot returns an *os.Root confined to the run directory, resolved safely
+// beneath the stable mount point. mountDir (tasks/<taskID>) is the bind-mount
+// point the container cannot replace from inside; sub (i<intentID>) is resolved
+// under it with os.Root semantics, so a symlinked sub is refused. The returned
+// root's fd defeats any later swap race.
+func openRunRoot(mountDir, sub string) (*os.Root, error) {
+	if strings.TrimSpace(mountDir) == "" || strings.TrimSpace(sub) == "" {
 		return nil, errors.New("no run directory")
 	}
-	return os.OpenRoot(runDir)
+	mount, err := os.OpenRoot(mountDir)
+	if err != nil {
+		return nil, err
+	}
+	defer mount.Close()
+	return mount.OpenRoot(sub)
 }
 
 // relWithin maps an agent-supplied path to a clean path relative to the run root.
@@ -127,7 +141,7 @@ func relWithin(p string) string {
 
 const maxSandboxReadLines = 2000
 
-func sandboxReadTool(runDir string) actool.CoreTool {
+func sandboxReadTool(mountDir, sub string) actool.CoreTool {
 	return readTool("Read",
 		"Read a file in this run's directory (confined: paths cannot escape the run directory, symlinks out are refused). Output is line-numbered.",
 		map[string]any{
@@ -146,7 +160,7 @@ func sandboxReadTool(runDir string) actool.CoreTool {
 				Limit    int    `json:"limit"`
 			}
 			_ = json.Unmarshal(in, &a)
-			root, err := openRunRoot(runDir)
+			root, err := openRunRoot(mountDir, sub)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -188,7 +202,7 @@ func sandboxReadTool(runDir string) actool.CoreTool {
 		})
 }
 
-func sandboxWriteTool(runDir string) actool.CoreTool {
+func sandboxWriteTool(mountDir, sub string) actool.CoreTool {
 	return writeTool("Write",
 		"Write (create or overwrite) a file in this run's directory (confined to the run directory).",
 		map[string]any{
@@ -205,7 +219,7 @@ func sandboxWriteTool(runDir string) actool.CoreTool {
 				Content  string `json:"content"`
 			}
 			_ = json.Unmarshal(in, &a)
-			root, err := openRunRoot(runDir)
+			root, err := openRunRoot(mountDir, sub)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -226,7 +240,7 @@ func sandboxWriteTool(runDir string) actool.CoreTool {
 		})
 }
 
-func sandboxEditTool(runDir string) actool.CoreTool {
+func sandboxEditTool(mountDir, sub string) actool.CoreTool {
 	return writeTool("Edit",
 		"Replace an exact, unique string in a file in this run's directory (confined). old_string must occur exactly once.",
 		map[string]any{
@@ -245,7 +259,7 @@ func sandboxEditTool(runDir string) actool.CoreTool {
 				NewString string `json:"new_string"`
 			}
 			_ = json.Unmarshal(in, &a)
-			root, err := openRunRoot(runDir)
+			root, err := openRunRoot(mountDir, sub)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -277,7 +291,7 @@ func sandboxEditTool(runDir string) actool.CoreTool {
 		})
 }
 
-func sandboxLSTool(runDir string) actool.CoreTool {
+func sandboxLSTool(mountDir, sub string) actool.CoreTool {
 	return readTool("LS",
 		"List a directory in this run's directory (confined).",
 		map[string]any{
@@ -289,7 +303,7 @@ func sandboxLSTool(runDir string) actool.CoreTool {
 				Path string `json:"path"`
 			}
 			_ = json.Unmarshal(in, &a)
-			root, err := openRunRoot(runDir)
+			root, err := openRunRoot(mountDir, sub)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
