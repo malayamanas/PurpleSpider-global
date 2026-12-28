@@ -35,6 +35,20 @@ func TestValidateCloneURL(t *testing.T) {
 	}
 }
 
+func TestRedactURLCreds(t *testing.T) {
+	cases := map[string]string{
+		"fatal: could not read from https://alice:s3cr3t@github.com/o/r.git": "fatal: could not read from https://[redacted]@github.com/o/r.git",
+		"ssh://git@host/r":             "ssh://[redacted]@host/r", // any userinfo is stripped
+		"no url here":                  "no url here",
+		"https://tok@gitlab.int/x.git": "https://[redacted]@gitlab.int/x.git",
+	}
+	for in, want := range cases {
+		if got := redactURLCreds(in); got != want {
+			t.Errorf("redactURLCreds(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestCloneRejectsBadURLBeforeExec(t *testing.T) {
 	// Must fail on validation, never invoke git. (Network clones are covered
 	// manually — a test suite must not depend on egress.)

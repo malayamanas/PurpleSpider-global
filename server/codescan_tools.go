@@ -104,16 +104,37 @@ func (s *Server) repoForTask(taskID string) (*codescan.Repo, error) {
 	return repo, nil
 }
 
-// forgetTaskRepo drops a task's repo and removes a cloned working copy. A repo
-// opened from a local path is left on disk (we did not create it).
+// forgetTaskRepo drops a task's repo and removes its cloned working copy. It
+// removes the code-cache directory unconditionally (not only when an in-memory
+// handle exists), so a clone orphaned by a restart is still reaped; a repo opened
+// from a local path is left on disk (we did not create it).
 func (s *Server) forgetTaskRepo(taskID string) {
 	s.taskRepoMu.Lock()
-	h := s.taskRepos[taskID]
 	delete(s.taskRepos, taskID)
 	s.taskRepoMu.Unlock()
-	if h != nil && h.cloned && h.dir != "" {
-		_ = os.RemoveAll(h.dir)
+	if isNumericID(taskID) {
+		_ = os.RemoveAll(filepath.Join(s.m.dir, "code-cache", taskID))
 	}
+}
+
+// purgeCodeCache removes the whole code-cache directory at startup, clearing any
+// clones orphaned by a prior crash or restart.
+func (s *Server) purgeCodeCache() {
+	_ = os.RemoveAll(filepath.Join(s.m.dir, "code-cache"))
+}
+
+// isNumericID reports whether id is a non-empty run of digits (a task id), so it
+// is safe to interpolate into a filesystem path.
+func isNumericID(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // repoForCtx resolves the repo for the task that owns the current tool call.

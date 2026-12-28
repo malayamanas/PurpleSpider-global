@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -24,6 +25,15 @@ var cloneAllowedSchemes = map[string]bool{
 
 // ErrBadCloneURL is returned for a clone URL we refuse before invoking git.
 var ErrBadCloneURL = errors.New("codescan: unsupported or unsafe clone URL")
+
+// urlCredsRe matches the userinfo (user[:password]@) of any scheme://...@host URL.
+var urlCredsRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s'"]*@`)
+
+// redactURLCreds removes embedded credentials from any URL in s before it is
+// logged, so git's diagnostic output cannot leak a clone URL's user:password.
+func redactURLCreds(s string) string {
+	return urlCredsRe.ReplaceAllString(s, "$1[redacted]@")
+}
 
 // validateCloneURL enforces the transport allowlist and rejects option-injection
 // and the ext:: command transport. scp-style "git@host:path" is accepted and
@@ -103,7 +113,7 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 	// output can echo the clone URL, which may carry embedded credentials.
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = os.RemoveAll(dstDir)
-		log.Printf("[codescan] git clone failed (dst=%s): %v: %s", dstDir, err, strings.TrimSpace(string(out)))
+		log.Printf("[codescan] git clone failed (dst=%s): %v: %s", dstDir, err, redactURLCreds(strings.TrimSpace(string(out))))
 		return nil, errors.New("codescan: git clone failed (see server log for detail)")
 	}
 	// Strip VCS metadata: .git/config persists the remote URL (possibly
