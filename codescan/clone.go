@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -60,8 +62,17 @@ func validateCloneURL(raw string) error {
 // Clone shallow-clones a validated git URL into dstDir (which must not already
 // exist) and opens it read-only. Git hooks are disabled, submodules are not
 // fetched, and the local/ext transports are refused, so neither the clone nor a
-// later read executes repository-controlled code. Network egress is the caller's
-// to contain (see P3b). The context bounds the clone's duration.
+// later read executes repository-controlled code. The .git directory is removed
+// after a successful clone, so no VCS metadata — and in particular no credentials
+// embedded in the remote URL — is persisted where the agent's file tools could
+// read it; what remains is a plain source snapshot. The context bounds the clone.
+//
+// Network egress is NOT contained here: the host the URL names is reached
+// directly. Grey-box review legitimately targets internal git servers on private
+// addresses, so this intentionally does not block private/loopback ranges; proper
+// per-task egress containment (routing the clone through the task scope proxy and
+// blocking cloud-metadata endpoints) is the deferred per-task sandbox (P3b step 3).
+// The clone URL is supplied by the authenticated operator, not an external actor.
 func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 	if err := validateCloneURL(rawURL); err != nil {
 		return nil, err
@@ -88,9 +99,20 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 		"GIT_ASKPASS=",
 		"GCM_INTERACTIVE=never",
 	)
+	// Capture output only for the server log, never for the returned error: git's
+	// output can echo the clone URL, which may carry embedded credentials.
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = os.RemoveAll(dstDir)
-		return nil, fmt.Errorf("codescan: git clone failed: %w: %s", err, strings.TrimSpace(string(out)))
+		log.Printf("[codescan] git clone failed (dst=%s): %v: %s", dstDir, err, strings.TrimSpace(string(out)))
+		return nil, errors.New("codescan: git clone failed (see server log for detail)")
+	}
+	// Strip VCS metadata: .git/config persists the remote URL (possibly
+	// credentialed) and the tree holds hooks/packs the tools never need. Removing
+	// it leaves a plain source snapshot — no credentials on disk, nothing the
+	// agent's generic file tools or a task archive could harvest.
+	if err := os.RemoveAll(filepath.Join(dstDir, ".git")); err != nil {
+		_ = os.RemoveAll(dstDir)
+		return nil, fmt.Errorf("codescan: post-clone cleanup failed: %w", err)
 	}
 	return Open(dstDir)
 }

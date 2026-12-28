@@ -75,7 +75,10 @@ func (s *Server) repoForTask(taskID string) (*codescan.Repo, error) {
 		dir    string
 	)
 	if looksLikeGitURL(spec) {
-		dir = filepath.Join(s.m.dir, "tasks", taskID, "code")
+		// Deliberately NOT under tasks/<id>: that directory is bundled into task
+		// archives, and the clone (even post-.git-strip) should not ride into an
+		// archive. code-cache/ is transient and removed on teardown.
+		dir = filepath.Join(s.m.dir, "code-cache", taskID)
 		_ = os.RemoveAll(dir) // clear any stale prior clone (Clone requires a fresh dir)
 		ctx, cancel := context.WithTimeout(s.ctx, cloneTimeout)
 		repo, err = codescan.Clone(ctx, spec, dir)
