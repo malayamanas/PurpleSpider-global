@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import {
+  CoinsIcon,
   CpuIcon,
   FlaskConicalIcon,
   KeyboardIcon,
@@ -20,11 +21,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { LOCALE_LABELS, LOCALES, type Locale } from "@/i18n/config";
 import { setActiveLocale, useActiveLocale } from "@/i18n/locale-store";
 import { api } from "@/lib/api";
 import { type ChatSendMode, setChatSendMode, useChatSendMode, useChatSendModeOptions } from "@/lib/chat-send-mode";
-import type { Settings } from "@/lib/types";
+import type { ModelPrice, Settings } from "@/lib/types";
 
 import { UpdateCard } from "./_components/update-card";
 
@@ -41,6 +43,11 @@ export default function SystemSettingsPage() {
   const [sandboxExec, setSandboxExec] = React.useState(false);
   const [sandboxImageInput, setSandboxImageInput] = React.useState("");
   const [savingSandboxImage, setSavingSandboxImage] = React.useState(false);
+  // P7 per-task $ cost: operator USD/1M-token override JSON + the read-only defaults.
+  const [pricingInput, setPricingInput] = React.useState("");
+  const [pricingDefaults, setPricingDefaults] = React.useState<Record<string, ModelPrice>>({});
+  const [savingPricing, setSavingPricing] = React.useState(false);
+  const [pricingErr, setPricingErr] = React.useState("");
   const [webSearch, setWebSearch] = React.useState(false);
   const [backend, setBackend] = React.useState("ddgs");
   const [braveKeySet, setBraveKeySet] = React.useState(false);
@@ -75,6 +82,8 @@ export default function SystemSettingsPage() {
     setEgressScope(!!s.egress_scope_enforce);
     setSandboxExec(!!s.sandbox_exec);
     setSandboxImageInput(s.sandbox_image || "");
+    setPricingInput(s.llm_pricing_override ?? "");
+    setPricingDefaults(s.llm_pricing_defaults ?? {});
     setAgentTrafficBinding(!!s.agent_traffic_binding);
     setWebSearch(!!s.web_search_enabled);
     setBackend(s.web_search_backend || "ddgs");
@@ -182,6 +191,17 @@ export default function SystemSettingsPage() {
       .then(apply)
       .finally(() => setSavingSandboxImage(false));
   };
+
+  const savePricing = () => {
+    setSavingPricing(true);
+    setPricingErr("");
+    api
+      .setSettings({ llm_pricing_override: pricingInput.trim() })
+      .then(apply)
+      .catch((e) => setPricingErr(String(e)))
+      .finally(() => setSavingPricing(false));
+  };
+  const prefillPricingDefaults = () => setPricingInput(JSON.stringify(pricingDefaults, null, 2));
 
   const toggleInjectPlanner = (v: boolean) => {
     setInjectPlanner(v); // optimistic
@@ -414,6 +434,37 @@ export default function SystemSettingsPage() {
               </div>
               <p className="text-xs text-muted-foreground">{t("sandboxExec.imageHint")}</p>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* P7: per-task $ cost — operator USD/1M-token price override. */}
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CoinsIcon className="size-4" />
+              {t("pricing.title")}
+            </CardTitle>
+            <CardDescription>{t("pricing.desc")}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <Textarea
+              className="min-h-32 font-mono text-xs"
+              value={pricingInput}
+              onChange={(e) => setPricingInput(e.target.value)}
+              placeholder={t("pricing.placeholder")}
+              disabled={!loaded}
+              spellCheck={false}
+            />
+            {pricingErr && <p className="text-xs text-destructive">{pricingErr}</p>}
+            <div className="flex gap-2">
+              <Button onClick={savePricing} disabled={!loaded || savingPricing}>
+                {t("pricing.save")}
+              </Button>
+              <Button variant="outline" onClick={prefillPricingDefaults} disabled={!loaded}>
+                {t("pricing.prefill")}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">{t("pricing.hint")}</p>
           </CardContent>
         </Card>
 

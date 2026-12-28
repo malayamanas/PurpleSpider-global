@@ -30,6 +30,7 @@ import (
 	"github.com/malayamanas/PurpleSpider-global/llmpool"
 	"github.com/malayamanas/PurpleSpider-global/llmrec"
 	"github.com/malayamanas/PurpleSpider-global/notify"
+	"github.com/malayamanas/PurpleSpider-global/pricing"
 	"github.com/malayamanas/PurpleSpider-global/report"
 	"github.com/malayamanas/PurpleSpider-global/sandbox"
 	"github.com/malayamanas/PurpleSpider-global/traffic"
@@ -3503,6 +3504,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"egress_scope_enforce":     s.m.EgressScopeEnforced(),
 		"sandbox_exec":             s.m.SandboxExecEnabled(),
 		"sandbox_image":            s.m.SandboxImage(),
+		"llm_pricing_override":     s.m.LLMPricingOverrideJSON(), // P7: raw operator override JSON ("" = defaults)
+		"llm_pricing_defaults":     pricing.Defaults(),           // built-in defaults, so the UI can show/prefill them
 		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
 		"llm_record":               s.m.LLMRecordEnabled(),
 		"web_search_enabled":       on,
@@ -3576,6 +3579,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		EgressScopeEnforce  *bool   `json:"egress_scope_enforce"` // P3b 网络层范围强制（默认关）；对之后构建的任务 agent 生效
 		SandboxExec         *bool   `json:"sandbox_exec"`         // P3b step 3 容器化执行（默认关）
 		SandboxImage        *string `json:"sandbox_image"`        // 容器镜像（运营方提供,无默认）
+		LLMPricing          *string `json:"llm_pricing_override"` // P7: USD/1M-token override JSON; null=不改, ""=清空(回默认)
 		AgentTrafficBinding *bool   `json:"agent_traffic_binding"`
 		LLMRecord           *bool   `json:"llm_record"` // LLM 录制开关（默认关）；即时生效，无需重建 agent
 		// Web search. WebSearchEnabled/Backend toggle the tool + backend; BraveKey/TavilyKey
@@ -3769,6 +3773,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.evictAllTaskRuntime()
+	}
+	if req.LLMPricing != nil {
+		if err := s.m.SetLLMPricingOverride(*req.LLMPricing); err != nil {
+			writeErr(w, 400, err.Error()) // invalid JSON → 400, not 500
+			return
+		}
 	}
 	if req.SandboxExec != nil {
 		if err := s.m.SetSandboxExecEnabled(*req.SandboxExec); err != nil {

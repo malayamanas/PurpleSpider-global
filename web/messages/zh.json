@@ -605,6 +605,9 @@
         "colModel": "模型",
         "colCalls": "调用",
         "colHitRate": "命中率",
+        "cost": "成本",
+        "costApprox": "按配置的价格估算;可在设置中编辑模型价格。",
+        "unpriced": "该模型未配置价格(可在设置中编辑)。",
         "empty": "暂无 LLM 用量（任务尚未产生调用，或记录仍在写入）。"
       },
       "scope": {
@@ -3190,6 +3193,14 @@
           "imagePlaceholder": "例如 registry.example.com/pentest:tag",
           "imageSave": "保存",
           "imageHint": "用于执行的容器镜像（需包含 agent 所需工具）。不内置默认镜像；由运营方自备并信任。尽量按 digest 固定。"
+    },
+    "pricing": {
+      "title": "LLM 计价(任务成本)",
+      "desc": "根据 token 用量估算每个任务的美元成本。",
+      "placeholder": "{\"claude-opus\": {\"input\": 15, \"output\": 75, \"cache_read\": 1.5, \"cache_write\": 18.75}}",
+      "save": "保存价格",
+      "prefill": "载入默认值",
+      "hint": "按模型名或前缀,单位美元/100 万 tokens。覆盖内置默认值;留空则用默认值。「载入默认值」会把内置表填入编辑器供修改。"
     },
     "agentBinding": {
       "title": "Agent 自动绑定流量",

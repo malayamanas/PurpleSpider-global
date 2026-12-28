@@ -20,6 +20,7 @@ import (
 	"github.com/malayamanas/PurpleSpider-global/enrich"
 	"github.com/malayamanas/PurpleSpider-global/guard"
 	"github.com/malayamanas/PurpleSpider-global/intercept"
+	"github.com/malayamanas/PurpleSpider-global/pricing"
 	"github.com/malayamanas/PurpleSpider-global/traffic"
 )
 
@@ -266,6 +267,7 @@ const (
 	settingSandboxExec         = "sandbox_exec"  // P3b step 3: containerize worker exec (opt-in)
 	settingSandboxImage        = "sandbox_image" // operator-supplied container image (no default)
 	settingAgentTrafficBinding = "agent_traffic_binding"
+	settingLLMPricing          = "llm_pricing" // P7: operator USD/1M-token override (JSON), merged over defaults
 	settingWebSearchOn         = "web_search_enabled"
 	settingWebSearchBackend    = "web_search_backend"
 	settingBraveKey            = "brave_search_api_key"
@@ -548,6 +550,40 @@ func (m *Manager) SetSandboxImage(image string) error {
 	m.sandboxImage = image
 	m.mu.Unlock()
 	return nil
+}
+
+// LLMPricing returns the effective price table (P7): built-in defaults merged with
+// the operator's JSON override setting. Always usable, even if the override is
+// absent or malformed (falls back to defaults).
+func (m *Manager) LLMPricing() pricing.Prices {
+	v, ok, _ := m.pg.GetSetting(settingLLMPricing)
+	if !ok || strings.TrimSpace(v) == "" {
+		return pricing.Defaults()
+	}
+	var override pricing.Prices
+	if err := json.Unmarshal([]byte(v), &override); err != nil {
+		return pricing.Defaults()
+	}
+	return pricing.Merge(override)
+}
+
+// LLMPricingOverrideJSON returns the raw stored override JSON ("" if none) for the UI.
+func (m *Manager) LLMPricingOverrideJSON() string {
+	v, _, _ := m.pg.GetSetting(settingLLMPricing)
+	return v
+}
+
+// SetLLMPricingOverride validates and persists the operator's pricing override JSON.
+// An empty string clears the override (reverting to built-in defaults).
+func (m *Manager) SetLLMPricingOverride(jsonStr string) error {
+	jsonStr = strings.TrimSpace(jsonStr)
+	if jsonStr != "" {
+		var p pricing.Prices
+		if err := json.Unmarshal([]byte(jsonStr), &p); err != nil {
+			return fmt.Errorf("invalid pricing JSON: %w", err)
+		}
+	}
+	return m.pg.SetSetting(settingLLMPricing, jsonStr)
 }
 
 // SetTrafficEnabled persists and applies the traffic-capture toggle. Callers must

@@ -91,7 +91,26 @@ func (s *Server) pgTokenByModel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"models": models})
+	// P7: price each model's tokens (defaults + operator override). A model with no
+	// price is reported priced=false and contributes 0 to the total.
+	prices := s.m.LLMPricing()
+	type modelCost struct {
+		db.ModelTokenStat
+		CostUSD float64 `json:"cost_usd"`
+		Priced  bool    `json:"priced"`
+	}
+	out := make([]modelCost, 0, len(models))
+	var total float64
+	anyUnpriced := false
+	for _, m := range models {
+		c, ok := prices.Cost(m.Model, m.InputTokens, m.OutputTokens, m.CacheReadTokens, m.CacheWriteTokens)
+		out = append(out, modelCost{ModelTokenStat: m, CostUSD: c, Priced: ok})
+		total += c
+		if !ok {
+			anyUnpriced = true
+		}
+	}
+	writeJSON(w, 200, map[string]any{"models": out, "total_cost_usd": total, "any_unpriced": anyUnpriced})
 }
 
 // pgUsageStats returns global llm_usage aggregates for the dashboard's "new" token
