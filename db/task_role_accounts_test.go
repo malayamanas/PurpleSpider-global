@@ -16,6 +16,7 @@ func TestTaskRoleAccountsRoundTrip(t *testing.T) {
 	tk, err := d.CreateTaskWithOptions("authz round-trip", "goal", TaskCreateOptions{
 		RoleAccounts: []TaskRoleAccountInput{
 			{Role: "admin", Username: "root", Email: "a@x", Password: "pw1", Notes: "superuser",
+				Origin:  "https://app.test",
 				Headers: map[string]string{"Cookie": "sid=admin", "X-Role": "admin"}},
 			{Role: "user", Username: "bob", Password: "pw2", Headers: map[string]string{"Cookie": "sid=user"}},
 			{Role: "nohdr"}, // headers omitted → stored as {}
@@ -32,6 +33,9 @@ func TestTaskRoleAccountsRoundTrip(t *testing.T) {
 	}
 	if len(got) != 3 {
 		t.Fatalf("want 3 accounts, got %d", len(got))
+	}
+	if got[0].Origin != "https://app.test" {
+		t.Errorf("admin origin not round-tripped: %q", got[0].Origin)
 	}
 	if got[0].Role != "admin" || got[0].Headers["X-Role"] != "admin" || got[0].Password != "pw1" {
 		t.Errorf("admin account not round-tripped: %+v", got[0])

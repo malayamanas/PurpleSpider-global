@@ -69,6 +69,42 @@ func TestAuthzOneProbeDoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
+func TestSameOrigin(t *testing.T) {
+	cases := []struct {
+		target, origin string
+		want           bool
+	}{
+		{"https://app.test/x", "", false},                   // empty origin never matches (creds never sent)
+		{"https://app.test/x", "app.test", true},            // bare host matches any scheme/port
+		{"https://app.test/x", "https://app.test", true},    // scheme matches
+		{"https://app.test/x", "http://app.test", false},    // scheme mismatch
+		{"https://app.test/x", "other.test", false},         // host mismatch
+		{"https://app.test:8443/x", "app.test:8443", true},  // port matches
+		{"https://app.test:8443/x", "app.test:9000", false}, // port mismatch
+		{"https://app.test/x", "https://APP.TEST", true},    // host case-insensitive
+		{"https://evil.test/x", "app.test", false},          // exfil target rejected
+		{"not a url", "app.test", false},                    // unparseable target
+	}
+	for _, c := range cases {
+		if got := sameOrigin(c.target, c.origin); got != c.want {
+			t.Errorf("sameOrigin(%q,%q)=%v want %v", c.target, c.origin, got, c.want)
+		}
+	}
+}
+
+func TestAuthzSafeMethod(t *testing.T) {
+	for _, m := range []string{"GET", "HEAD", "OPTIONS"} {
+		if !authzSafeMethod(m) {
+			t.Errorf("%s should be safe", m)
+		}
+	}
+	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH"} {
+		if authzSafeMethod(m) {
+			t.Errorf("%s should NOT be safe", m)
+		}
+	}
+}
+
 // authzProbeClientDirect is a test helper: the probe client with no proxy.
 func (s *Server) authzProbeClientDirect() *http.Client {
 	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

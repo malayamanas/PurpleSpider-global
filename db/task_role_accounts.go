@@ -18,6 +18,7 @@ type TaskRoleAccountInput struct {
 	Email    string            `json:"email"`
 	Password string            `json:"password"`
 	Notes    string            `json:"notes"`
+	Origin   string            `json:"origin"`
 	Headers  map[string]string `json:"headers"`
 }
 
@@ -29,6 +30,7 @@ type TaskRoleAccount struct {
 	Email    string            `json:"email"`
 	Password string            `json:"password"`
 	Notes    string            `json:"notes"`
+	Origin   string            `json:"origin"`
 	Headers  map[string]string `json:"headers"`
 }
 
@@ -44,10 +46,10 @@ func insertTaskRoleAccounts(tx *sql.Tx, taskID int64, accounts []TaskRoleAccount
 			return fmt.Errorf("marshal role %q headers: %w", a.Role, err)
 		}
 		if _, err := tx.Exec(`
-INSERT INTO task_role_accounts(task_id, role, username, email, password, notes, headers)
-VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+INSERT INTO task_role_accounts(task_id, role, username, email, password, notes, origin, headers)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 			taskID, strings.TrimSpace(a.Role), strings.TrimSpace(a.Username), strings.TrimSpace(a.Email),
-			a.Password, strings.TrimSpace(a.Notes), hj); err != nil {
+			a.Password, strings.TrimSpace(a.Notes), strings.TrimSpace(a.Origin), hj); err != nil {
 			return fmt.Errorf("insert role account %q: %w", a.Role, err)
 		}
 	}
@@ -57,7 +59,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7)`,
 // ListTaskRoleAccounts returns a task's role accounts in creation order.
 func (d *DB) ListTaskRoleAccounts(taskID int64) ([]TaskRoleAccount, error) {
 	rows, err := d.Query(`
-SELECT id, role, username, email, password, notes, headers
+SELECT id, role, username, email, password, notes, origin, headers
 FROM task_role_accounts WHERE task_id=$1 ORDER BY id`, taskID)
 	if err != nil {
 		return nil, err
@@ -67,7 +69,7 @@ FROM task_role_accounts WHERE task_id=$1 ORDER BY id`, taskID)
 	for rows.Next() {
 		var a TaskRoleAccount
 		var hj []byte
-		if err := rows.Scan(&a.ID, &a.Role, &a.Username, &a.Email, &a.Password, &a.Notes, &hj); err != nil {
+		if err := rows.Scan(&a.ID, &a.Role, &a.Username, &a.Email, &a.Password, &a.Notes, &a.Origin, &hj); err != nil {
 			return nil, err
 		}
 		if len(hj) > 0 {

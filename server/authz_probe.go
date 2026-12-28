@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -71,6 +72,11 @@ func (s *Server) authzProbeTool() actool.CoreTool {
 			if method == "" {
 				method = "GET"
 			}
+			if !authzSafeMethod(method) {
+				// Read-only probes by default: a state-changing authz probe needs the
+				// action-review/approval flow (a documented follow-up), so refuse it here.
+				return actool.Errorf("authz_probe supports only read methods (GET/HEAD/OPTIONS); state-changing probes are not supported"), nil
+			}
 			taskID := strconv.FormatInt(ri.TaskID, 10)
 			accounts, err := s.m.pg.ListTaskRoleAccounts(ri.TaskID)
 			if err != nil {
@@ -82,14 +88,26 @@ func (s *Server) authzProbeTool() actool.CoreTool {
 
 			client := s.authzProbeClient(taskID)
 			results := []authzProbeResult{s.authzOneProbe(ctx, client, method, target, a.Body, a.Headers, "(unauthenticated)", nil)}
+			var skipped []string
 			for _, acct := range accounts {
 				label := acct.Role
 				if label == "" {
 					label = acct.Username
 				}
+				// A role's headers (session cookie / token) are bound to its origin:
+				// never attach them to a different origin, or a probe could exfiltrate
+				// the operator's credentials to another host.
+				if !sameOrigin(target, acct.Origin) {
+					skipped = append(skipped, fmt.Sprintf("%s (origin %q does not match target; credentials not sent)", label, acct.Origin))
+					continue
+				}
 				results = append(results, s.authzOneProbe(ctx, client, method, target, a.Body, a.Headers, label, acct.Headers))
 			}
-			out, _ := json.MarshalIndent(map[string]any{"method": method, "url": target, "probes": results}, "", "  ")
+			payload := map[string]any{"method": method, "url": target, "probes": results}
+			if len(skipped) > 0 {
+				payload["skipped"] = skipped
+			}
+			out, _ := json.MarshalIndent(payload, "", "  ")
 			return actool.Text(string(out)), nil
 		})
 }
@@ -159,7 +177,9 @@ func (s *Server) authzProbeClient(taskID string) *http.Client {
 
 // taskEgressProxy returns the proxy URL + CA path the task's egress uses: the
 // per-task scope proxy when one is running (scope-enforced + chained to the
-// recording proxy), otherwise the recording/global proxy, or "" for direct.
+// recording proxy), otherwise the recording/global proxy, or "" for direct. FAIL
+// CLOSED: when egress scope enforcement is ON but no live scope proxy exists, it
+// returns the dead egress proxy so the probe is refused rather than sent unscoped.
 func (s *Server) taskEgressProxy(taskID string) (proxyURL, caFile string) {
 	s.taskAgentMu.Lock()
 	sp := s.taskProxies[taskID]
@@ -169,10 +189,58 @@ func (s *Server) taskEgressProxy(taskID string) (proxyURL, caFile string) {
 			return u, s.m.ProxyCACert()
 		}
 	}
+	if s.m.EgressScopeEnforced() {
+		return deadEgressProxyURL, "" // scope enforcement on but no proxy → refuse egress
+	}
 	if addr := s.m.ProxyAddr(); addr != "" {
+		if strings.Contains(addr, "://") {
+			return addr, s.m.ProxyCACert()
+		}
 		return "http://" + addr, s.m.ProxyCACert()
 	}
 	return "", ""
+}
+
+// authzSafeMethod reports whether m is a non-state-changing HTTP method.
+func authzSafeMethod(m string) bool {
+	switch m {
+	case "GET", "HEAD", "OPTIONS":
+		return true
+	}
+	return false
+}
+
+// sameOrigin reports whether target is within accountOrigin. accountOrigin may be
+// a full scheme://host[:port] or a bare host[:port]; an empty origin never matches
+// (so an account with no declared origin is never sent its credentials). A bare
+// host matches any scheme/port of that host; a scheme/port in the origin must match.
+func sameOrigin(target, accountOrigin string) bool {
+	accountOrigin = strings.TrimSpace(accountOrigin)
+	if accountOrigin == "" {
+		return false
+	}
+	tu, err := url.Parse(strings.TrimSpace(target))
+	if err != nil || tu.Hostname() == "" {
+		return false
+	}
+	oRaw := accountOrigin
+	if !strings.Contains(oRaw, "://") {
+		oRaw = "//" + oRaw // parse a bare host[:port] as the authority
+	}
+	ou, err := url.Parse(oRaw)
+	if err != nil || ou.Hostname() == "" {
+		return false
+	}
+	if !strings.EqualFold(tu.Hostname(), ou.Hostname()) {
+		return false
+	}
+	if ou.Scheme != "" && !strings.EqualFold(ou.Scheme, tu.Scheme) {
+		return false
+	}
+	if ou.Port() != "" && ou.Port() != tu.Port() {
+		return false
+	}
+	return true
 }
 
 // authzTools are the P2 authorization-matrix worker tools.
