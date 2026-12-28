@@ -202,6 +202,13 @@ type Server struct {
 	// down a running task's egress. Empty when enforcement is off.
 	taskProxies map[string]*sandbox.AllowlistProxy
 
+	// taskRepos holds the per-task grey-box source repo (P1), opened lazily on first
+	// code-tool use and torn down with the task (cloned repos are removed; a local
+	// path is left untouched). Its own mutex: opening/cloning can be slow and must
+	// not be done under taskAgentMu.
+	taskRepos  map[string]*taskRepoHandle
+	taskRepoMu sync.Mutex
+
 	// Cold task archives run through one persistent FIFO worker. The buffered wake
 	// channel coalesces enqueue bursts; the database remains the source of truth.
 	archiveWake chan struct{}
@@ -242,7 +249,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
-		taskAgents: map[string]*taskAgentBundle{}, taskProxies: map[string]*sandbox.AllowlistProxy{}, archiveWake: make(chan struct{}, 1)}
+		taskAgents: map[string]*taskAgentBundle{}, taskProxies: map[string]*sandbox.AllowlistProxy{},
+		taskRepos: map[string]*taskRepoHandle{}, archiveWake: make(chan struct{}, 1)}
 	// First-run protection: cache the password hash and, while none is set, issue
 	// the console setup token (or apply PurpleSpider_ADMIN_PASSWORD) before any request.
 	s.bootstrapAuth()
@@ -331,6 +339,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
 		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
+		s.seedCodeTools()          // P1 grey-box source tools (default-bound to worker)
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
 		}
@@ -1587,6 +1596,9 @@ type createTaskReq struct {
 	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // 资产覆盖度功能;省略/null=默认开(true)。false=关闭覆盖度计算/展示/自动累积范围+隐藏 add_task_scope/list_untested_assets。company 关联不受影响。
 	// InterceptRules 任务级资产拦截/允许规则(创建时录入,存 task_intercept_rules,不进全局表)。
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules,omitempty"`
+	// RepoSpec is an optional grey-box source for the task: a local filesystem path
+	// or a git clone URL (P1). Validated when first opened, not at creation.
+	RepoSpec string `json:"repo_spec,omitempty"`
 }
 
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
@@ -1644,6 +1656,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		TimeoutSeconds: req.TimeoutSeconds, PlanHeartbeatSeconds: req.PlanHeartbeatSeconds,
 		CoverageEnabled: req.CoverageEnabled,
 		InterceptRules:  interceptRules,
+		RepoSpec:        strings.TrimSpace(req.RepoSpec),
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCategoryInvalid) || errors.Is(err, db.ErrTaskCategoryNotFound) {
