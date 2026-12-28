@@ -122,6 +122,10 @@ func TestCloneRejectsBadURLBeforeExec(t *testing.T) {
 		"ext::sh -c id", "file:///etc/passwd", "-oProxyCommand=evil",
 		// Obfuscated numeric host must be rejected by Clone before any git exec.
 		"https://2852039166/r.git", "https://0x7f.0.0.1/r.git",
+		// Bracketed scp host that is not a real IPv6 literal → empty host → refused.
+		"git@[2852039166:22]:o/r.git",
+		// Non-ASCII (raw Unicode) host → require punycode → refused.
+		"https://ехample.com/r.git",
 	}
 	for _, u := range bad {
 		if _, err := Clone(context.Background(), u, filepath.Join(t.TempDir(), "x")); err != ErrBadCloneURL {

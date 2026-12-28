@@ -118,6 +118,17 @@ func validateCloneURL(raw string) error {
 	return nil
 }
 
+// isASCIIHost reports whether every byte of host is printable ASCII (no non-ASCII
+// bytes that IDNA could normalise to a different name than our checks saw).
+func isASCIIHost(host string) bool {
+	for i := 0; i < len(host); i++ {
+		if host[i] < 0x21 || host[i] > 0x7e {
+			return false
+		}
+	}
+	return host != ""
+}
+
 // cloneHost extracts the hostname from a clone URL (scheme URLs and scp-style
 // git@host:path), for the pre-clone SSRF check. Empty when it cannot be found.
 func cloneHost(raw string) string {
@@ -132,9 +143,14 @@ func cloneHost(raw string) string {
 		rest := raw[at+1:]
 		if strings.HasPrefix(rest, "[") { // [ipv6]:path — host is up to the matching ']'
 			if end := strings.Index(rest, "]"); end > 0 {
-				return rest[1:end]
+				inner := rest[1:end]
+				// A bracketed scp host must be a real IPv6 literal; anything else
+				// (e.g. [2852039166:22]) is rejected by returning "" so Clone fails closed.
+				if ip := net.ParseIP(inner); ip != nil && strings.Contains(inner, ":") {
+					return inner
+				}
 			}
-			return "" // unbalanced bracket → no host
+			return "" // unbalanced bracket or non-IPv6 content → no host
 		}
 		if c := strings.Index(rest, ":"); c >= 0 {
 			rest = rest[:c]
@@ -254,6 +270,11 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 	host := cloneHost(rawURL)
 	if host == "" {
 		return nil, ErrBadCloneURL // fail closed: a clone target must have a host
+	}
+	if !isASCIIHost(host) {
+		// Require punycode on the wire: a raw-Unicode host could normalise (IDNA)
+		// to a different name at resolve time than our ASCII checks see.
+		return nil, ErrBadCloneURL
 	}
 	if obfuscatedNumericHost(host) {
 		return nil, ErrBadCloneURL // obfuscated numeric IP form the resolver may accept
