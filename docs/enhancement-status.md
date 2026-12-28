@@ -16,7 +16,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 |----|------------|--------|-------------|
 | P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ MERGED (4 security rounds); container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `main` `19abf19` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
-| P4 | "Copy for Agent" remediation hand-off | ☐ | — |
+| P4 | "Copy for Agent" remediation hand-off | ◑ core on branch `feat/p4-copy-for-agent` (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools); pre-merge | branch `feat/p4-copy-for-agent` |
 | P1 | Grey-box source-code ingestion | ☐ | — |
 | P2 | Per-role test users → authZ matrix | ☐ | — |
 | P5 | Vulnerability chaining as findings | ☐ | — |
@@ -303,6 +303,49 @@ the proxy … not a hard sandbox", not "physically cannot reach".
       proxy (network namespace / firewall), and route the built-in browser MCP through the
       per-task scope proxy (today it uses the shared recording proxy). These are the
       bypass paths that make steps 1+2 defense-in-depth rather than a hard sandbox.
+
+---
+
+## P4 — "Copy for Agent" remediation hand-off — ◑ CORE DONE (branch `feat/p4-copy-for-agent`, 2026-12-28)
+
+Turns a finding into a ready-to-use remediation hand-off for a coding agent, by
+two surfaces that share one renderer.
+
+- **Shared renderer** `server/remediation.go` `buildRemediationPrompt(f, assets)` —
+  pure, no I/O. Structured, fix-oriented Markdown: vulnerability facts
+  (class/severity/**validation**), affected assets, impact (summary + report),
+  evidence, reproduction (`replay_evidence` = captured request/response) and PoC,
+  then an explicit "what to deliver" ask (root cause, minimal scoped fix, a test
+  that fails-then-passes, deploy notes). Hardening: untrusted finding text is
+  fenced/quoted as **data, never instructions**, and the PoC fence is computed
+  longer than any backtick run inside so a `` ``` `` payload can't break out;
+  empty optional sections are dropped; a non-proven finding carries a "confirm it
+  is real" caution. Unit-tested without a DB (`server/remediation_test.go`, 6 tests).
+- **HTTP "Copy for Agent"** `GET /api/exploration/findings/{id}/remediation-prompt`
+  → `{"prompt": "..."}` (`server/server.go` `remediationPrompt`). Honours the same
+  optional `context_task` provenance gate as `getFinding`, so a prompt can't be
+  pulled for a finding outside a task's scope. UI: a header button on the finding
+  detail page fetches on demand and copies to the clipboard (`api.remediationPrompt`,
+  `web/.../findings/detail/page.tsx`); i18n in all 5 locales.
+- **Inbound MCP server** `server/mcpserver.go` — PurpleSpider was MCP *client* only
+  (`mcphttp`, `norma/mcp`); this is a minimal, stateless JSON-RPC 2.0 MCP *server*
+  at `POST /api/mcp`, behind the same `requireAuth` Bearer gate as all of `/api`.
+  Methods: `initialize` (echoes the client's protocolVersion), `ping`, `tools/list`,
+  `tools/call`; notifications are 202'd; batch is rejected (removed in MCP 2025-06-18);
+  no server-initiated SSE (GET → 405). Two tools: `list_findings` (filter by
+  severity/status/validation/task/query, capped limit) and `get_remediation_prompt`
+  (wraps the identical renderer, so HTTP and MCP never drift). Protocol-level tests
+  run against a bare `&Server{}`; a DB-backed round-trip is PG-gated
+  (`server/mcpserver_test.go`).
+
+**Verification (2026-12-28):** `go build ./...`=0, `go vet ./server/`=0, gofmt clean;
+`go test ./server/` green on clean Postgres (42.6s, incl. MCP DB round-trip);
+`tsc`=0, `biome check`=0 errors (pre-existing warnings/infos only), `check:i18n`
+all 5 locales match.
+
+**Deferred follow-ups (own initiative):** per-finding bulk "copy selected as prompts";
+optional read-only MCP token distinct from the admin JWT; `list_findings` default to
+"open/actionable" statuses (today it returns all unless filtered).
 
 ---
 

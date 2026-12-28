@@ -611,6 +611,10 @@ export const api = {
     get<Finding>(
       `/exploration/findings/${id}${contextTaskId ? `?context_task=${encodeURIComponent(contextTaskId)}` : ""}`,
     ),
+  remediationPrompt: (id: string, contextTask?: string) =>
+    get<{ prompt: string }>(
+      `/exploration/findings/${id}/remediation-prompt${contextTask ? `?context_task=${encodeURIComponent(contextTask)}` : ""}`,
+    ),
   findingTraffic: (id: string, contextTask?: string) =>
     get<FindingTraffic>(
       `/exploration/findings/${id}/traffic${contextTask ? `?context_task=${encodeURIComponent(contextTask)}` : ""}`,
