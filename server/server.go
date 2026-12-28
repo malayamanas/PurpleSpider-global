@@ -881,6 +881,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerFindingTraffic(mux)
 	mux.HandleFunc("GET /api/exploration/findings/{id}", s.getFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/lineage", s.findingLineage)
+	mux.HandleFunc("GET /api/exploration/findings/{id}/remediation-prompt", s.remediationPrompt)
 	mux.HandleFunc("POST /api/exploration/findings/{id}/deepen", s.deepenFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/retests", s.listFindingRetests)
 	mux.HandleFunc("GET /api/exploration/findings/retests/active", s.listActiveFindingRetests)
@@ -931,6 +932,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/notify/deliveries/{id}/retry", s.notifyRetryDelivery)
 	mux.HandleFunc("POST /api/settings/web-search/test", s.testWebSearch)
 	mux.HandleFunc("GET /api/report", s.getReport)
+
+	// Inbound MCP server (P4): external coding agents pull findings + remediation
+	// prompts. Behind requireAuth like all /api; stateless JSON-RPC 2.0 over POST.
+	// NOTE the path is /api/mcp/rpc, NOT /api/mcp — the latter is already the
+	// outbound-MCP CRUD collection (GET pgListMCP / POST pgSaveMCP below), and a
+	// method-less /api/mcp would be shadowed by those more specific patterns,
+	// silently routing initialize POSTs into pgSaveMCP. /api/mcp/rpc collides with
+	// none of the /api/mcp/{id} routes (segment count / method differ).
+	mux.HandleFunc("POST /api/mcp/rpc", s.mcpEndpoint)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
 	mux.HandleFunc("POST /api/chat/upload", s.chatUpload) // 方式1 文件上传:落到会话/任务工作目录 uploads/
@@ -2209,6 +2219,40 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 		dto.Inherited = inherited
 	}
 	writeJSON(w, 200, dto)
+}
+
+// remediationPrompt renders one finding as a structured, fix-oriented prompt for
+// a coding agent ("Copy for Agent"). GET /api/exploration/findings/{id}/remediation-prompt
+// → {"prompt": "..."}. Honours the same optional context_task provenance gate as
+// getFinding so a prompt cannot be pulled for a finding outside a task's scope.
+func (s *Server) remediationPrompt(w http.ResponseWriter, r *http.Request) {
+	id := int64(atoiDefault(r.PathValue("id"), 0))
+	if id <= 0 {
+		writeErr(w, 400, "bad finding id")
+		return
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if f == nil {
+		writeErr(w, 404, "finding not found")
+		return
+	}
+	if contextTaskID := strings.TrimSpace(r.URL.Query().Get("context_task")); contextTaskID != "" {
+		contextTask := s.m.ResolveTask(contextTaskID)
+		if contextTask == nil {
+			writeErr(w, 404, "context task not found")
+			return
+		}
+		if _, _, allowed := findingProvenanceInTask(contextTask, f.TaskID); !allowed {
+			writeErr(w, 404, "finding not available in task context")
+			return
+		}
+	}
+	prompt := buildRemediationPrompt(f, s.resolveAssetIDs(f.AssetIDs))
+	writeJSON(w, 200, map[string]string{"prompt": prompt})
 }
 
 // findingsExport 导出发现页的漏洞。

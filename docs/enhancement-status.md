@@ -16,7 +16,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 |----|------------|--------|-------------|
 | P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ MERGED (4 security rounds); container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `main` `19abf19` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
-| P4 | "Copy for Agent" remediation hand-off | ☐ | — |
+| P4 | "Copy for Agent" remediation hand-off | ◑ core on branch `feat/p4-copy-for-agent` (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools); pre-merge | branch `feat/p4-copy-for-agent` |
 | P1 | Grey-box source-code ingestion | ☐ | — |
 | P2 | Per-role test users → authZ matrix | ☐ | — |
 | P5 | Vulnerability chaining as findings | ☐ | — |
@@ -303,6 +303,78 @@ the proxy … not a hard sandbox", not "physically cannot reach".
       proxy (network namespace / firewall), and route the built-in browser MCP through the
       per-task scope proxy (today it uses the shared recording proxy). These are the
       bypass paths that make steps 1+2 defense-in-depth rather than a hard sandbox.
+
+---
+
+## P4 — "Copy for Agent" remediation hand-off — ◑ CORE DONE (branch `feat/p4-copy-for-agent`, 2026-12-28)
+
+Turns a finding into a ready-to-use remediation hand-off for a coding agent, by
+two surfaces that share one renderer.
+
+- **Shared renderer** `server/remediation.go` `buildRemediationPrompt(f, assets)` —
+  pure, no I/O. Structured, fix-oriented Markdown: vulnerability facts
+  (class/severity/**validation**), affected assets, impact (summary + report),
+  evidence, reproduction (`replay_evidence` = captured request/response) and PoC,
+  then an explicit "what to deliver" ask (root cause, minimal scoped fix, a test
+  that fails-then-passes, deploy notes). Hardening: untrusted finding text is
+  fenced/quoted as **data, never instructions**, and the PoC fence is computed
+  longer than any backtick run inside so a `` ``` `` payload can't break out;
+  empty optional sections are dropped; a non-proven finding carries a "confirm it
+  is real" caution. Unit-tested without a DB (`server/remediation_test.go`, 6 tests).
+- **HTTP "Copy for Agent"** `GET /api/exploration/findings/{id}/remediation-prompt`
+  → `{"prompt": "..."}` (`server/server.go` `remediationPrompt`). Honours the same
+  optional `context_task` provenance gate as `getFinding`, so a prompt can't be
+  pulled for a finding outside a task's scope. UI: a header button on the finding
+  detail page fetches on demand and copies to the clipboard (`api.remediationPrompt`,
+  `web/.../findings/detail/page.tsx`); i18n in all 5 locales.
+- **Inbound MCP server** `server/mcpserver.go` — PurpleSpider was MCP *client* only
+  (`mcphttp`, `norma/mcp`); this is a minimal, stateless JSON-RPC 2.0 MCP *server*
+  at `POST /api/mcp/rpc`, behind the same `requireAuth` Bearer gate as all of `/api`.
+  Methods: `initialize` (echoes the client's protocolVersion), `ping`, `tools/list`,
+  `tools/call`; notifications are 202'd; batch is rejected (removed in MCP 2025-06-18);
+  no server-initiated SSE (GET → 405). Two tools: `list_findings` (filter by
+  severity/status/validation/task/query, capped limit) and `get_remediation_prompt`
+  (wraps the identical renderer, so HTTP and MCP never drift). Protocol-level tests
+  run against a bare `&Server{}`; a DB-backed round-trip is PG-gated
+  (`server/mcpserver_test.go`).
+
+**Security hardening round 1 (from review, 2026-12-28):**
+- **CRITICAL route collision (fixed).** The inbound endpoint was first registered
+  method-less at `/api/mcp`, which Go's `ServeMux` shadows with the more specific
+  pre-existing `POST /api/mcp` (`pgSaveMCP`, outbound-MCP CRUD) — so an `initialize`
+  POST was silently routed into the CRUD save (writing junk MCP-client rows) and the
+  feature was dead. Moved to `POST /api/mcp/rpc` (no collision with the `/api/mcp/{id}`
+  family). Guarded by a DB-free route-resolution test **and** a PG-gated test that
+  POSTs `initialize` through the real `s.Handler()` and asserts a JSON-RPC result.
+- **Prompt-injection hardening (two rounds).** Round 1: untrusted multi-line fields
+  (summary, report, evidence) fenced as data like PoC/replay (dynamic fence longer
+  than any inner backtick run); inline fields sanitized via `inlineField` (drops
+  control chars, collapses whitespace incl. newlines, caps length). Round 2 (second
+  review): moved **every** finding-derived value inside the trust boundary — the
+  heading is now fully static (`# Remediation task: finding #<id>`, id is a trusted
+  integer), and name/class/severity (a fenced metadata block) and asset labels (a
+  fenced list) no longer sit as Markdown structure outside a fence. `inlineField` is
+  still applied inside those blocks so one value can't forge another line. The
+  preamble now declares the metadata block, the asset list and every evidence fence
+  all untrusted, with only "What to deliver" as instruction.
+
+**Verification (2026-12-28):** `go build ./...`=0, `go vet ./server/`=0, gofmt clean;
+`go test ./server/` green on clean Postgres (42.5s, incl. MCP DB round-trip + the
+through-Handler route test); `tsc`=0, `biome check`=0 errors (pre-existing
+warnings/infos only), `check:i18n` all 5 locales match.
+
+**Considered & deliberately deferred:**
+- **Secret redaction in evidence (review MEDIUM) — deferred with rationale.** The
+  prompt can carry `Authorization`/`Cookie`/token values present in `replay_evidence`/
+  `poc`. Not auto-redacted here because (a) it exposes nothing new — those fields are
+  already shown verbatim in the finding detail UI and the existing findings export, all
+  behind the same `requireAuth`; and (b) redacting a PoC/replay can **corrupt its
+  reproducibility**, which is the fixer's whole input. Consistent, opt-in redaction
+  belongs at the evidence layer (detail + export + prompt together), as its own
+  initiative — not a half-measure applied only to this one surface.
+- Per-finding bulk "copy selected as prompts"; optional read-only MCP token distinct
+  from the admin JWT; `list_findings` default to "open/actionable" statuses (today it
+  returns all unless filtered).
 
 ---
 

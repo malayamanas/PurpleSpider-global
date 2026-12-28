@@ -5,7 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { ArrowLeftIcon, ArrowUpRightIcon, ShieldAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowUpRightIcon, BotIcon, ShieldAlertIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -26,6 +26,7 @@ import { getDateLocale } from "@/i18n/datetime";
 import { api } from "@/lib/api";
 import { useBuiltinLabels } from "@/lib/builtin-i18n";
 import type { Finding, FindingStatus, Severity } from "@/lib/types";
+import { copyText } from "@/lib/utils";
 
 import { FindingLineageView } from "./lineage";
 
@@ -66,6 +67,25 @@ function FindingDetailInner() {
   const [tab, setTab] = React.useState("overview");
   const t = useTranslations("findings");
   const tStatus = useTranslations("status");
+  const [copyingPrompt, setCopyingPrompt] = React.useState(false);
+
+  // copyForAgent fetches the server-rendered remediation prompt for this finding
+  // and copies it to the clipboard — the "Copy for Agent" hand-off (P4). Fetched
+  // on demand rather than carried in the finding DTO so the list stays light.
+  const copyForAgent = React.useCallback(async () => {
+    if (!id || copyingPrompt) return;
+    setCopyingPrompt(true);
+    try {
+      const { prompt } = await api.remediationPrompt(id, contextTaskId || undefined);
+      const ok = await copyText(prompt);
+      if (ok) toast.success(t("detail.copyForAgentCopied"));
+      else toast.error(t("detail.copyForAgentFailed"));
+    } catch (e) {
+      toast.error(t("detail.copyForAgentFailed", { error: (e as Error).message }));
+    } finally {
+      setCopyingPrompt(false);
+    }
+  }, [id, contextTaskId, copyingPrompt, t]);
 
   const load = React.useCallback(() => {
     if (!id) {
@@ -156,6 +176,17 @@ function FindingDetailInner() {
           {finding.inherited && finding.source_task_id && (
             <Badge variant="outline">{t("detail.sourceTask", { id: finding.source_task_id })}</Badge>
           )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            disabled={copyingPrompt}
+            onClick={copyForAgent}
+            title={t("detail.copyForAgentHint")}
+          >
+            <BotIcon /> {t("detail.copyForAgent")}
+          </Button>
         </div>
         <TabsList>
           <TabsTrigger value="overview">{t("detail.tab.overview")}</TabsTrigger>
