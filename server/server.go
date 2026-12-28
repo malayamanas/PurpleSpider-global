@@ -935,7 +935,12 @@ func (s *Server) Handler() http.Handler {
 
 	// Inbound MCP server (P4): external coding agents pull findings + remediation
 	// prompts. Behind requireAuth like all /api; stateless JSON-RPC 2.0 over POST.
-	mux.HandleFunc("/api/mcp", s.mcpEndpoint)
+	// NOTE the path is /api/mcp/rpc, NOT /api/mcp — the latter is already the
+	// outbound-MCP CRUD collection (GET pgListMCP / POST pgSaveMCP below), and a
+	// method-less /api/mcp would be shadowed by those more specific patterns,
+	// silently routing initialize POSTs into pgSaveMCP. /api/mcp/rpc collides with
+	// none of the /api/mcp/{id} routes (segment count / method differ).
+	mux.HandleFunc("POST /api/mcp/rpc", s.mcpEndpoint)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
 	mux.HandleFunc("POST /api/chat/upload", s.chatUpload) // 方式1 文件上传:落到会话/任务工作目录 uploads/

@@ -156,6 +156,79 @@ func TestMCPEndpointRejectsBatch(t *testing.T) {
 	}
 }
 
+// Regression guard: POST /api/mcp/rpc must not be shadowed by the outbound-MCP
+// CRUD routes on /api/mcp and /api/mcp/{id}. A method-less /api/mcp was silently
+// routed into pgSaveMCP; this replicates the real route family and asserts the
+// inbound RPC path resolves to its own pattern (and that registering them all
+// together does not panic on a wildcard conflict).
+func TestMCPRouteDoesNotCollideWithMCPCrud(t *testing.T) {
+	mux := http.NewServeMux()
+	noop := func(http.ResponseWriter, *http.Request) {}
+	mux.HandleFunc("GET /api/mcp", noop)
+	mux.HandleFunc("POST /api/mcp", noop)
+	mux.HandleFunc("DELETE /api/mcp/{id}", noop)
+	mux.HandleFunc("GET /api/mcp/{id}/tools", noop)
+	mux.HandleFunc("POST /api/mcp/{id}/refresh", noop)
+	mux.HandleFunc("POST /api/mcp/rpc", noop) // the inbound MCP server
+
+	cases := map[string]string{
+		"/api/mcp/rpc": "POST /api/mcp/rpc",
+		"/api/mcp":     "POST /api/mcp",
+	}
+	for path, want := range cases {
+		if _, pattern := mux.Handler(httptest.NewRequest("POST", path, nil)); pattern != want {
+			t.Errorf("POST %s resolved to %q, want %q", path, pattern, want)
+		}
+	}
+}
+
+// Gold-standard: an initialize POST routed through the real s.Handler() (auth,
+// CORS, the whole mux) must come back as a JSON-RPC initialize result — proving
+// the route is live and not shadowed by the CRUD save handler.
+func TestMCPInitializeThroughHandlerWithDB(t *testing.T) {
+	dsn, _, err := db.DSN()
+	if err != nil {
+		t.Skip("test postgres not configured")
+	}
+	pg, err := db.Open(dsn)
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	s := &Server{
+		ctx:        context.Background(),
+		m:          &Manager{pg: pg, dir: t.TempDir(), tasks: map[string]*Task{}},
+		jwtKey:     []byte(strings.Repeat("k", 32)),
+		chatBusy:   map[string]bool{},
+		chatCancel: map[string]context.CancelCauseFunc{},
+	}
+	// No admin password set in a fresh DB → signingKey("") == jwtKey, so a token
+	// signed with jwtKey verifies.
+	tok, err := signJWT(s.jwtKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/mcp/rpc",
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}`))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d, body: %s", w.Code, w.Body.String())
+	}
+	var resp mcpResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v (body %s)", err, w.Body.String())
+	}
+	if resp.Error != nil {
+		t.Fatalf("initialize error: %+v", resp.Error)
+	}
+	res, ok := resp.Result.(map[string]any)
+	if !ok || res["protocolVersion"] != "2024-11-05" {
+		t.Fatalf("route did not reach the MCP server (shadowed by CRUD?): %s", w.Body.String())
+	}
+}
+
 // --- DB-backed round trip ---
 
 func TestMCPToolsRoundTripWithDB(t *testing.T) {

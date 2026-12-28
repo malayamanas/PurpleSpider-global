@@ -12,7 +12,7 @@ import (
 
 // Inbound Model Context Protocol server (P4). PurpleSpider already acts as an MCP
 // *client* (mcphttp, norma/mcp); this is the inverse — a minimal JSON-RPC 2.0 MCP
-// *server* at POST /api/mcp so an external coding agent (Claude Code / Codex) can
+// *server* at POST /api/mcp/rpc so an external coding agent (Claude Code / Codex) can
 // pull open findings and their remediation prompts directly. It is deliberately
 // stateless (no Mcp-Session-Id), request/response only (no server-initiated SSE),
 // and sits behind the same requireAuth Bearer gate as the rest of /api, so a

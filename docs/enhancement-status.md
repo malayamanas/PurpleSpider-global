@@ -329,7 +329,7 @@ two surfaces that share one renderer.
   `web/.../findings/detail/page.tsx`); i18n in all 5 locales.
 - **Inbound MCP server** `server/mcpserver.go` — PurpleSpider was MCP *client* only
   (`mcphttp`, `norma/mcp`); this is a minimal, stateless JSON-RPC 2.0 MCP *server*
-  at `POST /api/mcp`, behind the same `requireAuth` Bearer gate as all of `/api`.
+  at `POST /api/mcp/rpc`, behind the same `requireAuth` Bearer gate as all of `/api`.
   Methods: `initialize` (echoes the client's protocolVersion), `ping`, `tools/list`,
   `tools/call`; notifications are 202'd; batch is rejected (removed in MCP 2025-06-18);
   no server-initiated SSE (GET → 405). Two tools: `list_findings` (filter by
@@ -338,14 +338,39 @@ two surfaces that share one renderer.
   run against a bare `&Server{}`; a DB-backed round-trip is PG-gated
   (`server/mcpserver_test.go`).
 
-**Verification (2026-12-28):** `go build ./...`=0, `go vet ./server/`=0, gofmt clean;
-`go test ./server/` green on clean Postgres (42.6s, incl. MCP DB round-trip);
-`tsc`=0, `biome check`=0 errors (pre-existing warnings/infos only), `check:i18n`
-all 5 locales match.
+**Security hardening round 1 (from review, 2026-12-28):**
+- **CRITICAL route collision (fixed).** The inbound endpoint was first registered
+  method-less at `/api/mcp`, which Go's `ServeMux` shadows with the more specific
+  pre-existing `POST /api/mcp` (`pgSaveMCP`, outbound-MCP CRUD) — so an `initialize`
+  POST was silently routed into the CRUD save (writing junk MCP-client rows) and the
+  feature was dead. Moved to `POST /api/mcp/rpc` (no collision with the `/api/mcp/{id}`
+  family). Guarded by a DB-free route-resolution test **and** a PG-gated test that
+  POSTs `initialize` through the real `s.Handler()` and asserts a JSON-RPC result.
+- **Prompt-injection hardening.** Untrusted multi-line fields (summary, report,
+  evidence) are now **fenced as data** like PoC/replay (dynamic fence longer than any
+  inner backtick run); inline fields (title, class, severity, asset labels) pass
+  through `inlineField` (drops control chars, collapses all whitespace incl. newlines,
+  caps length) so they cannot forge Markdown headings; the preamble now states that
+  only the final "What to deliver" section is instruction and fenced content is never
+  to be obeyed.
 
-**Deferred follow-ups (own initiative):** per-finding bulk "copy selected as prompts";
-optional read-only MCP token distinct from the admin JWT; `list_findings` default to
-"open/actionable" statuses (today it returns all unless filtered).
+**Verification (2026-12-28):** `go build ./...`=0, `go vet ./server/`=0, gofmt clean;
+`go test ./server/` green on clean Postgres (42.5s, incl. MCP DB round-trip + the
+through-Handler route test); `tsc`=0, `biome check`=0 errors (pre-existing
+warnings/infos only), `check:i18n` all 5 locales match.
+
+**Considered & deliberately deferred:**
+- **Secret redaction in evidence (review MEDIUM) — deferred with rationale.** The
+  prompt can carry `Authorization`/`Cookie`/token values present in `replay_evidence`/
+  `poc`. Not auto-redacted here because (a) it exposes nothing new — those fields are
+  already shown verbatim in the finding detail UI and the existing findings export, all
+  behind the same `requireAuth`; and (b) redacting a PoC/replay can **corrupt its
+  reproducibility**, which is the fixer's whole input. Consistent, opt-in redaction
+  belongs at the evidence layer (detail + export + prompt together), as its own
+  initiative — not a half-measure applied only to this one surface.
+- Per-finding bulk "copy selected as prompts"; optional read-only MCP token distinct
+  from the admin JWT; `list_findings` default to "open/actionable" statuses (today it
+  returns all unless filtered).
 
 ---
 
