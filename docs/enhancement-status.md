@@ -21,7 +21,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | P2 | Per-role test users → authZ matrix | ☑ MERGED (role accounts + deterministic authz_probe tool + authz-matrix skill + wizard/i18n; 4 security rounds) | merged → `main` `94897e5` |
 | P5 | Vulnerability chaining as findings | ☑ MERGED (kind=chain findings + members; report_chain tool + skill; operator builder API + interactive UI; several security rounds) | merged → `main` `6123310` |
 | P6 | Benchmark & regression harness | ☑ MERGED (scoring engine + purpose-built + external fixtures + live runner + CLI + CI) | merged → `main` `7d147f6` |
-| P7 | Surfacing & polish ($ cost, graph, agent-CLI) | ☐ | — |
+| P7 | Surfacing & polish ($ cost, graph, agent-CLI) | ◐ per-task $ cost ☑ MERGED; attack-surface graph + agent-CLI backends ☐ | cost → `main` `e3cca8a` |
 
 ---
 
