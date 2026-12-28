@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/malayamanas/PurpleSpider-global/agent"
+	"github.com/malayamanas/PurpleSpider-global/db"
 	"github.com/malayamanas/PurpleSpider-global/sandbox"
 )
 
@@ -42,8 +43,39 @@ func (r sandboxRunner) Exec(ctx context.Context, command string, timeout time.Du
 	return r.sb.Exec(ctx, command, timeout)
 }
 
-// wireSandboxExec installs the agent seam. Called once at construction.
+// classifyHostExecTools returns the exact tool names (custom command/script/shell
+// tools) and the mcp__<server>__ name-prefixes (stdio-transport MCP servers) that
+// execute on the host and so must be dropped from a sandboxed worker. http custom
+// tools and http/sse MCP are network calls (not host exec) and are kept. Pure, so
+// the classification is unit-testable without a database.
+func classifyHostExecTools(customTools []*db.Tool, mcpServers []*db.MCPServer) (names, prefixes []string) {
+	for _, t := range customTools {
+		switch t.Kind {
+		case "command", "script", "shell":
+			names = append(names, t.Key)
+		}
+	}
+	for _, m := range mcpServers {
+		if m.Transport == "stdio" {
+			prefixes = append(prefixes, "mcp__"+m.Name+"__")
+		}
+	}
+	return names, prefixes
+}
+
+// sandboxExcludedHostTools computes the host-exec tool denylist from the live tool
+// catalog + MCP transports.
+func (s *Server) sandboxExcludedHostTools() (names, prefixes []string) {
+	customTools, _ := s.m.pg.ListCustomTools()
+	mcpServers, _ := s.m.pg.ListMCP()
+	return classifyHostExecTools(customTools, mcpServers)
+}
+
+// wireSandboxExec installs the agent seams. Called once at construction.
 func (s *Server) wireSandboxExec() {
+	agent.SandboxExcludeHostTools = func(ctx context.Context) ([]string, []string) {
+		return s.sandboxExcludedHostTools()
+	}
 	agent.SandboxFor = func(ctx context.Context, agentKey string) agent.SandboxRunner {
 		ri := agent.RunInfoFrom(ctx)
 		if ri.TaskID == 0 || !s.m.SandboxExecEnabled() {

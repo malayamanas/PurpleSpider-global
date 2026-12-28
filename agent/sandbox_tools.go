@@ -35,6 +35,14 @@ type SandboxRunner interface {
 	WorkSubdir() string
 }
 
+// SandboxExcludeHostTools, when set by the server, returns the tool names and
+// name-prefixes to drop from the worker in sandbox mode because they execute on
+// the HOST and have no contained implementation: custom command/script/shell
+// tools (exact names) and stdio-transport MCP servers (prefix mcp__<server>__).
+// Dropping them closes the exec-bypass; the agent simply does not get them while
+// sandbox_exec is on.
+var SandboxExcludeHostTools func(ctx context.Context) (names []string, prefixes []string)
+
 // SandboxFor, when set by the server, returns the SandboxRunner for the current
 // run's task if containerized exec is active for it, or nil otherwise. Mirrors the
 // ToolAugment seam: assembly passes only (ctx, agentKey); the task id rides on ctx.
@@ -64,13 +72,31 @@ func sandboxExecTools(runner SandboxRunner, runDir string) (tools []actool.CoreT
 // dropToolsByName returns tools with any whose Name() is in drop removed. Used to
 // strip host interactive-shell tools (shell_open/shell_close) in sandbox mode.
 func dropToolsByName(tools []actool.CoreTool, drop ...string) []actool.CoreTool {
-	bad := make(map[string]bool, len(drop))
-	for _, d := range drop {
-		bad[d] = true
+	return dropToolsByNameOrPrefix(tools, drop, nil)
+}
+
+// dropToolsByNameOrPrefix removes tools whose Name() is in names or starts with
+// any of prefixes. Used in sandbox mode to drop host-executing tools (custom
+// command/script/shell by exact name; stdio MCP by mcp__<server>__ prefix).
+func dropToolsByNameOrPrefix(tools []actool.CoreTool, names, prefixes []string) []actool.CoreTool {
+	bad := make(map[string]bool, len(names))
+	for _, n := range names {
+		bad[n] = true
 	}
 	out := tools[:0:0]
 	for _, t := range tools {
-		if !bad[t.Name()] {
+		n := t.Name()
+		if bad[n] {
+			continue
+		}
+		drop := false
+		for _, p := range prefixes {
+			if p != "" && strings.HasPrefix(n, p) {
+				drop = true
+				break
+			}
+		}
+		if !drop {
 			out = append(out, t)
 		}
 	}
