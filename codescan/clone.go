@@ -32,26 +32,48 @@ var ErrBadCloneURL = errors.New("codescan: unsupported or unsafe clone URL")
 // first '@' and leak the remainder.
 var urlCredsRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s]*@`)
 
-// redactURLCreds removes embedded credentials from git output before it is logged.
-// It first redacts the KNOWN clone URL exactly (parse it, blank userinfo and query,
-// and blank the raw userinfo / decoded password wherever they appear), then applies
-// the regex as a fallback for any other URL in the text.
+// urlQueryRe strips the query string of any scheme://... URL (tokens are commonly
+// passed as ?access_token=...), independently of whether the URL has userinfo.
+var urlQueryRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s'"?]*)\?[^\s'"]*`)
+
+// redactURLCreds removes embedded secrets (userinfo AND query) from git output
+// before it is logged. It redacts the KNOWN clone URL exactly (blank userinfo and
+// query, and blank the raw userinfo, decoded password and query values wherever
+// they appear), then applies regex fallbacks for any other URL in the text —
+// userinfo (greedy to the last '@') and query — regardless of whether userinfo is
+// present.
 func redactURLCreds(s, rawURL string) string {
-	if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && u.User != nil {
+	if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil {
 		san := *u
-		san.User = url.User("[redacted]")
+		if san.User != nil {
+			san.User = url.User("[redacted]")
+		}
 		san.RawQuery = ""
 		if full := strings.TrimSpace(rawURL); full != "" {
 			s = strings.ReplaceAll(s, full, san.String())
 		}
-		if raw := u.User.String(); raw != "" {
-			s = strings.ReplaceAll(s, raw, "[redacted]")
+		if u.User != nil {
+			if raw := u.User.String(); raw != "" {
+				s = strings.ReplaceAll(s, raw, "[redacted]")
+			}
+			if pw, ok := u.User.Password(); ok && pw != "" {
+				s = strings.ReplaceAll(s, pw, "[redacted]")
+			}
 		}
-		if pw, ok := u.User.Password(); ok && pw != "" {
-			s = strings.ReplaceAll(s, pw, "[redacted]")
+		if u.RawQuery != "" {
+			s = strings.ReplaceAll(s, u.RawQuery, "[redacted]")
+			for _, vs := range u.Query() {
+				for _, v := range vs {
+					if v != "" {
+						s = strings.ReplaceAll(s, v, "[redacted]")
+					}
+				}
+			}
 		}
 	}
-	return urlCredsRe.ReplaceAllString(s, "$1[redacted]@")
+	s = urlCredsRe.ReplaceAllString(s, "$1[redacted]@")
+	s = urlQueryRe.ReplaceAllString(s, "$1?[redacted]")
+	return s
 }
 
 // validateCloneURL enforces the transport allowlist and rejects option-injection

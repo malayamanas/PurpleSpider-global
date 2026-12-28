@@ -432,9 +432,14 @@ biome=0 errors, check:i18n all 5 locales match.
 access inside the per-task container and route the git clone through the task
 scope proxy with cloud-metadata/SSRF blocking — is **P3b step 3**; blocking
 private IPs here is intentionally NOT done because grey-box review legitimately
-targets internal git servers on private addresses. A separate encrypted
-credential field for private clones (instead of userinfo in the URL) is a
-follow-up.
+targets internal git servers on private addresses. **Credential handling for
+private clones** is a follow-up: today a token may be embedded in `repo_spec`
+(userinfo or `?token=`), stored in the `tasks` row like the platform's other
+operator secrets (e.g. LLM keys) and potentially carried into a task-archive
+snapshot. The proper fix is a separate password-type field, stored encrypted and
+supplied to git only at clone time, plus stripping userinfo/query from
+`repo_spec` in archive snapshots. (Clone-failure logs already redact userinfo
+AND query, via known-URL replacement with a regex fallback.)
 
 ---
 

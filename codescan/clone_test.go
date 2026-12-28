@@ -43,6 +43,11 @@ func TestRedactURLCreds(t *testing.T) {
 		{"err: https://u:p@ss@host/x.git failed", "https://u:p%40ss@host/x.git", "err: https://[redacted]@host/x.git failed"},
 		{"no url here", "", "no url here"},
 		{"https://tok@gitlab.int/x.git", "https://tok@gitlab.int/x.git", "https://[redacted]@gitlab.int/x.git"},
+		// Query-carried token with NO userinfo must still be redacted: the known-URL
+		// path rewrites the exact URL with its query dropped.
+		{"fatal: https://gitlab.int/x.git?access_token=s3cr3t denied", "https://gitlab.int/x.git?access_token=s3cr3t", "fatal: https://gitlab.int/x.git denied"},
+		// Fallback regex strips a query from any other URL in the text (raw unknown).
+		{"other https://h/r?tok=abc here", "", "other https://h/r?[redacted] here"},
 	}
 	for _, c := range cases {
 		if got := redactURLCreds(c.in, c.raw); got != c.want {
