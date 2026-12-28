@@ -27,6 +27,9 @@ func TestNetworkCreateArgsIsInternal(t *testing.T) {
 	if !strings.Contains(args, "--internal") {
 		t.Errorf("network must be --internal (no external egress at all): %s", args)
 	}
+	if !strings.Contains(args, "com.docker.network.bridge.gateway_mode_ipv4=isolated") {
+		t.Errorf("network must isolate the gateway (host unreachable): %s", args)
+	}
 	if !strings.Contains(args, "--driver bridge") {
 		t.Errorf("expected bridge driver: %s", args)
 	}
@@ -44,6 +47,7 @@ func TestRunArgs(t *testing.T) {
 		"--network ps-sbx-7",
 		"--security-opt no-new-privileges",
 		"--cap-drop ALL",
+		"--pids-limit 512",
 		"--user 1000:1000",
 		"-v /home/u/work:/work",
 		"-w /work",

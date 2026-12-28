@@ -78,12 +78,16 @@ func sandboxName(taskID string) string {
 // external DNS. The only reachable peers are other containers on this same
 // network — which is how the per-task egress path is provided (a proxy sidecar on
 // this network; see the step-3 wiring). A no-masquerade bridge is NOT used: it
-// still leaves the gateway/host and LAN reachable.
+// still leaves the gateway/host and LAN reachable. gateway_mode_ipv4=isolated
+// additionally removes the host-side gateway address from the bridge, so the
+// container cannot reach host services on the gateway IP either (Docker 27.1+;
+// older engines reject the option and Start fails closed).
 func networkCreateArgs(name string) []string {
 	return []string{
 		"network", "create",
 		"--driver", "bridge",
 		"--internal",
+		"-o", "com.docker.network.bridge.gateway_mode_ipv4=isolated",
 		name,
 	}
 }
@@ -98,6 +102,7 @@ func runArgs(o Options, network, name, user string) []string {
 		"--network", network,
 		"--security-opt", "no-new-privileges",
 		"--cap-drop", "ALL",
+		"--pids-limit", "512", // bound fork bombs / detached processes
 		"--user", user, // non-root, matching the host workdir owner (never uid 0)
 		"-v", o.HostDir + ":" + o.WorkDir,
 		"-w", o.WorkDir,
