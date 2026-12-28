@@ -377,13 +377,34 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// base = built-in worker tools ∪ host tools (traffic) ∪ default tools (incl. Bash);
 	// then augment with the agent's visible skills/MCP. During the SDK settlement
 	// phase, Bash is hidden via Settlement.DisabledTools (no local gating needed).
+	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID})
+	// 本次意图的专属工作目录 <workDir>/tasks/<taskID>/i<intentID>。沙箱模式下文件工具
+	// 受限于此目录(os.Root)，容器 Bash 也在此目录执行,故提前求出。
+	runDir := ensureRunDir(w.workDir, taskID, intent.ID)
+
 	base := append(tsx.WorkerTools(), w.extraTools...)
 	// worker 刻意不给 MultiEdit/Glob/Grep：文件精改用 Edit、检索走 Bash(grep/find)，
 	// 收敛工具面、减少低价值调用。其余 SDK 默认工具(Read/Write/Edit/LS/Bash/Sleep)照常。
-	base = append(base, defaultToolsExcept("MultiEdit", "Glob", "Grep")...)
-	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID})
+	// P3b step 3: when containerized exec is active for this task, swap the host
+	// exec/file defaults for contained ones (Bash in the sandbox container; file
+	// tools os.Root-confined to runDir) and strip host interactive-shell tools.
+	sandboxActive := false
+	if SandboxFor != nil {
+		if runner := SandboxFor(ctx, "worker"); runner != nil {
+			sandboxActive = true
+			sbxTools, excl := sandboxExecTools(runner, runDir)
+			base = append(base, defaultToolsExcept(excl...)...)
+			base = append(base, sbxTools...)
+		}
+	}
+	if !sandboxActive {
+		base = append(base, defaultToolsExcept("MultiEdit", "Glob", "Grep")...)
+	}
 	tools, def, cleanup := AugmentTools(ctx, "worker", base)
 	defer cleanup()
+	if sandboxActive {
+		tools = dropToolsByName(tools, "shell_open", "shell_close")
+	}
 
 	// 意图是 worker 的【唯一职责、贯穿整个 run 的不变量】→ 连同启动指令、意图锚定的目标资产
 	// 原始数据一起放进 system prompt：system 每次 run 都重新拼一遍、绝不会被 compaction 压掉，
@@ -391,8 +412,6 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// 混入 per-intent 易变数据、失去跨意图缓存复用；这是刻意的取舍（意图丢失比省 token 严重得多）。
 	// 与 planner「态势块放 user turn」分叉是有意的：planner 本身是产意图的那个、没有单一 mandate，
 	// worker 有。仅【全局态势 overview】留在启动 user 消息里——它可降级、容忍 stale，压掉无碍。
-	// 本次意图的专属工作目录 <workDir>/tasks/<taskID>/i<intentID>，引擎侧先建好。
-	runDir := ensureRunDir(w.workDir, taskID, intent.ID)
 	// The run-wide intent is not the current tool action. Do not forward it or
 	// inherit a parent run's background into the action reviewer.
 	ctx = intercept.WithReviewContext(ctx, runDir, intercept.ReviewBackground{})
