@@ -46,6 +46,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { RoleAccountsEditor } from "@/components/role-accounts-editor";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
@@ -129,6 +130,7 @@ import type {
   DeleteTaskOptions,
   DeleteTaskResult,
   LLMProfile,
+  RoleAccountInput,
   Task,
   TaskArchive,
   TaskArchiveState,
@@ -3163,6 +3165,7 @@ function CreateTaskSheet({
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // 创建时下发种子意图,worker 免等首轮 planner 直接开跑;默认关闭,走标准先规划再执行
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // 资产覆盖度功能;默认开。关闭=不计算/展示覆盖度、不累积范围、隐藏范围类工具(company 关联不受影响)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // 任务级资产拦截规则(仅本任务生效,不进全局表)
+  const [roleAccounts, setRoleAccounts] = React.useState<RoleAccountInput[]>([]); // P2 授权矩阵角色账户(仅本任务)
   const [repoSpec, setRepoSpec] = React.useState(""); // P1 可选灰盒源码:本地路径或 git URL;空=不挂载
   // 方式1 文件上传:建任务前把文件暂存到 drafts/<draftId>/uploads/,拿回绝对路径追加进描述。
   const [uploading, setUploading] = React.useState(false);
@@ -3234,6 +3237,9 @@ function CreateTaskSheet({
         interceptRules: interceptRules
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
+        roleAccounts: roleAccounts
+          .map((a) => ({ ...a, role: a.role.trim(), origin: a.origin.trim() }))
+          .filter((a) => a.role !== "" || a.origin !== "" || Object.keys(a.headers).length > 0),
       });
       toast.success(t("create.createdToast"));
       setName("");
@@ -3250,6 +3256,7 @@ function CreateTaskSheet({
       setCoverageEnabled(true);
       setRepoSpec("");
       setInterceptRules([]);
+      setRoleAccounts([]);
       setUploadCount(0);
       draftIdRef.current = "";
       setOpen(false);
@@ -3385,6 +3392,11 @@ function CreateTaskSheet({
               <FieldLabel htmlFor="task-intercept-rules">{t("create.interceptLabel")}</FieldLabel>
               <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
               <FieldDescription>{t("create.interceptHint")}</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="task-role-accounts">{t("create.roleAccountsLabel")}</FieldLabel>
+              <RoleAccountsEditor value={roleAccounts} onChange={setRoleAccounts} />
+              <FieldDescription>{t("create.roleAccountsHint")}</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="llm-profiles">{t("create.llmLabel")}</FieldLabel>

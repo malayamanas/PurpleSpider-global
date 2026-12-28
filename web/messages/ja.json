@@ -1622,6 +1622,17 @@
       "service": "サービス"
     }
   },
+  "roleAccounts": {
+    "rolePlaceholder": "ロール(例: admin)",
+    "originPlaceholder": "認証情報が有効な origin(例: https://app.example.com)",
+    "usernamePlaceholder": "ユーザー名(任意)",
+    "emailPlaceholder": "メール(任意)",
+    "passwordPlaceholder": "パスワード(任意)",
+    "headersPlaceholder": "認証ヘッダー、1 行に 1 つ — 例: Cookie: session=…",
+    "notesPlaceholder": "メモ(任意)",
+    "add": "ロールアカウントを追加",
+    "remove": "削除"
+  },
   "assetInterceptRules": {
     "action": {
       "block": "ブロック",
@@ -2727,6 +2738,8 @@
       "sourceHint": "関連付けできるタスクは最大 {max} 件です。選択したタスクの永続ブラックボード・資産スコープ・関連トラフィックを、リアルタイムの読み取り専用で継承します。新しいタスクは独立したブラックボードに記録します。",
       "companyLabel": "関連企業の資産スコープ",
       "companyHint": "タスク作成時に、選択した企業が現在保有する資産を「テスト資産」に追加し、ドメイン・IP・CIDR・ICP・企業キーワードをスコープのコンテキストとして Agent に提供します。インテントを自動生成したり、実行ターゲットを強制的に変更したりすることはありません。",
+      "roleAccountsLabel": "認可テスト用ロールアカウント(任意)",
+      "roleAccountsHint": "このタスク単位のアカウントで、エージェントが各ロールとしてリクエストを再送し、アクセス制御の不備 / IDOR を検出します。各アカウントのヘッダー(Cookie / Authorization / トークン)が認証情報で、宣言した origin にのみ送信されます。ユーザー名/メール + パスワードは、ロールに新しいセッションが必要なときのログインに使われます。プローブは読み取り専用(GET/HEAD/OPTIONS)です。",
       "interceptLabel": "タスク単位の資産ブロック / 許可ルール(任意)",
       "interceptHint": "このタスクにのみ適用され、グローバルルールには使われません。判定順序は次のとおりです。まず「ブロック」ルール(グローバルを含む)と照合し、該当すればテストを禁止します。該当せず、このタスクに「許可」ルールが設定されている場合は、許可ルールのいずれかに一致すれば通過し、一致しなければ同様にテストを許可しません。許可ルールを 1 つも設定しない場合は、ホワイトリストを適用しません。",
       "llmLabel": "LLM 設定チェーン",

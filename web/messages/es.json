@@ -1622,6 +1622,17 @@
       "service": "Servicio"
     }
   },
+  "roleAccounts": {
+    "rolePlaceholder": "rol (p. ej. admin)",
+    "originPlaceholder": "origen para el que valen las credenciales, p. ej. https://app.example.com",
+    "usernamePlaceholder": "usuario (opcional)",
+    "emailPlaceholder": "correo (opcional)",
+    "passwordPlaceholder": "contraseña (opcional)",
+    "headersPlaceholder": "cabeceras de autenticación, una por línea — p. ej. Cookie: session=…",
+    "notesPlaceholder": "notas (opcional)",
+    "add": "Añadir cuenta de rol",
+    "remove": "Eliminar"
+  },
   "assetInterceptRules": {
     "action": {
       "block": "Bloquear",
@@ -2727,6 +2738,8 @@
       "sourceHint": "Puede vincular hasta {max} tareas. La nueva tarea hereda en tiempo real y en modo de solo lectura el blackboard persistente, el alcance de activos y el tráfico relacionado de las tareas seleccionadas, y escribe en su propio blackboard independiente.",
       "companyLabel": "Alcance de activos de la empresa vinculada",
       "companyHint": "Al crear la tarea, los activos que la empresa seleccionada posee actualmente se añaden a «Activos de prueba», y los dominios, las IP, los CIDR, el ICP y las palabras clave de la empresa se proporcionan al Agent como contexto de alcance. No genera intenciones automáticamente ni cambia a la fuerza el objetivo de ejecución.",
+      "roleAccountsLabel": "Cuentas de rol para pruebas de autorización (opcional)",
+      "roleAccountsHint": "Cuentas por tarea con las que el agente repite solicitudes para detectar control de acceso roto / IDOR. Las cabeceras de cada cuenta (cookie / Authorization / token) son las credenciales y se envían SOLO a su origen declarado. El usuario/correo y la contraseña permiten al agente iniciar sesión cuando un rol necesita una sesión nueva. Las sondas son de solo lectura (GET/HEAD/OPTIONS).",
       "interceptLabel": "Reglas de bloqueo / permiso de activos por tarea (opcional)",
       "interceptHint": "Se aplica solo a esta tarea y no se añade a las reglas globales. El orden de evaluación es el siguiente. Primero se comprueban los activos con las reglas de «bloqueo» (incluidas las globales); si una regla coincide, se prohíbe la prueba. Si ninguna coincide y esta tarea tiene reglas de «permiso» definidas, un activo debe coincidir con una regla de permiso para pasar; de lo contrario, tampoco se permite la prueba. Si no se define ninguna regla de permiso, no se aplica ninguna lista blanca.",
       "llmLabel": "Cadena de perfiles LLM",

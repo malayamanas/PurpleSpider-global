@@ -1622,6 +1622,17 @@
       "service": "服务"
     }
   },
+  "roleAccounts": {
+    "rolePlaceholder": "角色(如 admin)",
+    "originPlaceholder": "凭据适用的 origin,如 https://app.example.com",
+    "usernamePlaceholder": "用户名(可选)",
+    "emailPlaceholder": "邮箱(可选)",
+    "passwordPlaceholder": "密码(可选)",
+    "headersPlaceholder": "认证请求头,每行一个 —— 如 Cookie: session=…",
+    "notesPlaceholder": "备注(可选)",
+    "add": "添加角色账户",
+    "remove": "删除"
+  },
   "assetInterceptRules": {
     "action": {
       "block": "拦截",
@@ -2727,6 +2738,8 @@
       "sourceHint": "最多关联 {max} 个任务。实时只读继承所选任务的持久化黑板、资产范围及相关流量；新任务写入独立黑板。",
       "companyLabel": "关联企业资产范围",
       "companyHint": "创建任务时会将所选企业当前已有资产加入“测试资产”，并将域名、IP、CIDR、ICP 和企业关键词提供给 Agent 作为范围上下文；不会自动生成意图或强制改变执行目标。",
+      "roleAccountsLabel": "授权测试角色账户(可选)",
+      "roleAccountsHint": "本任务级账户,代理将以这些角色重放请求以发现越权 / IDOR。每个账户的请求头(Cookie / Authorization / 令牌)即认证凭据,且仅发送到其声明的 origin。用户名/邮箱 + 密码用于角色需要重新登录时由代理登录。探测为只读(GET/HEAD/OPTIONS)。",
       "interceptLabel": "任务级资产拦截 / 允许规则（可选）",
       "interceptHint": "仅对本任务生效，不写入全局规则。判定顺序：先按「拦截」规则（含全局）匹配，命中即禁止测试；未命中且本任务配置了「允许」规则时，须命中某条允许规则才放行，否则同样不允许测试；未配置任何允许规则则不启用白名单。",
       "llmLabel": "LLM 配置链",

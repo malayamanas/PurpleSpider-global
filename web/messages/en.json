@@ -1622,6 +1622,17 @@
       "service": "Service"
     }
   },
+  "roleAccounts": {
+    "rolePlaceholder": "role (e.g. admin)",
+    "originPlaceholder": "origin the credentials are valid for, e.g. https://app.example.com",
+    "usernamePlaceholder": "username (optional)",
+    "emailPlaceholder": "email (optional)",
+    "passwordPlaceholder": "password (optional)",
+    "headersPlaceholder": "auth headers, one per line — e.g. Cookie: session=…",
+    "notesPlaceholder": "notes (optional)",
+    "add": "Add role account",
+    "remove": "Remove"
+  },
   "assetInterceptRules": {
     "action": {
       "block": "Block",
@@ -2727,6 +2738,8 @@
       "sourceHint": "You can link up to {max} tasks. The new task inherits the selected tasks' persistent blackboard, asset scope, and related traffic as live read-only, and writes to its own independent blackboard.",
       "companyLabel": "Linked company asset scope",
       "companyHint": "When you create the task, the assets the selected company currently owns are added to \"Test assets,\" and the domains, IPs, CIDRs, ICP, and company keywords are provided to the Agent as scope context. It does not auto-generate intents or override the execution goal.",
+      "roleAccountsLabel": "Role accounts for authorization testing (optional)",
+      "roleAccountsHint": "Per-task accounts the agent replays requests as to find broken access control / IDOR. Each account's headers (cookie / Authorization / token) are the auth material and are sent ONLY to its declared origin. Username/email + password let the agent log in when a role needs a fresh session. Probes are read-only (GET/HEAD/OPTIONS).",
       "interceptLabel": "Per-task asset block / allow rules (optional)",
       "interceptHint": "Applies only to this task and is not added to the global rules. The evaluation order is as follows. First, assets are checked against the \"block\" rules (including global ones); if a rule matches, testing is prohibited. If none match and this task has \"allow\" rules set, an asset must match one allow rule to pass; otherwise testing is likewise not allowed. If no allow rule is set, no whitelist is applied.",
       "llmLabel": "LLM profile chain",
