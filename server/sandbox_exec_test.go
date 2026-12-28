@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/malayamanas/PurpleSpider-global/db"
 	"github.com/malayamanas/PurpleSpider-global/sandbox"
 )
 
@@ -26,6 +27,34 @@ func TestEnsureTaskSandboxFailClosedReasons(t *testing.T) {
 	s2 := &Server{ctx: context.Background(), m: &Manager{sandboxImage: "my/img", egressScopeOn: false}, taskSandboxes: map[string]*sandbox.Sandbox{}, sandboxFailLog: map[string]bool{}}
 	if sb, reason := s2.ensureTaskSandbox("7"); sb != nil || !strings.Contains(reason, "egress") {
 		t.Errorf("egress off: got sb=%v reason=%q", sb, reason)
+	}
+}
+
+func TestClassifyHostExecTools(t *testing.T) {
+	custom := []*db.Tool{
+		{Key: "run_cmd", Kind: "command"},
+		{Key: "run_py", Kind: "script"},
+		{Key: "open_shell", Kind: "shell"},
+		{Key: "call_api", Kind: "http"},          // network, kept
+		{Key: "report_finding", Kind: "builtin"}, // builtin, kept
+	}
+	servers := []*db.MCPServer{
+		{Name: "browser", Transport: "stdio"}, // host exec, dropped
+		{Name: "remote", Transport: "http"},   // network, kept
+		{Name: "legacy", Transport: "sse"},    // network, kept
+	}
+	names, prefixes := classifyHostExecTools(custom, servers)
+	wantNames := map[string]bool{"run_cmd": true, "run_py": true, "open_shell": true}
+	if len(names) != 3 {
+		t.Fatalf("names = %v, want the 3 exec custom tools", names)
+	}
+	for _, n := range names {
+		if !wantNames[n] {
+			t.Errorf("unexpected dropped custom tool %q (http/builtin must be kept)", n)
+		}
+	}
+	if len(prefixes) != 1 || prefixes[0] != "mcp__browser__" {
+		t.Errorf("prefixes = %v, want only the stdio server", prefixes)
 	}
 }
 

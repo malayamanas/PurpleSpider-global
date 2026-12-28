@@ -354,13 +354,18 @@ happy path is verifiable).
       proxy via host.docker.internal on Docker Desktop/Colima; on Linux same-host
       (host-gateway ≠ loopback) sandbox egress fails CLOSED until a gateway-bound
       proxy or unix-socket relay lands.
-- [ ] **Containment completeness (host-exec tool bypass)**: sandbox mode contains
-      the worker's built-in Bash + file tools and disables host interactive/
-      background-task tools, but **custom command/script tools and stdio MCP
-      servers still execute host-side**. Until they are routed through the sandbox
-      (or dropped in sandbox mode), an operator must NOT bind host-executing custom
-      tools / stdio MCP to the worker when `sandbox_exec` is on — those are an
-      uncontained path. (The default worker binds neither.)
+- [x] **Containment completeness (host-exec tool bypass) — CLOSED (by deny)**: in
+      sandbox mode the worker now also drops every host-executing tool with no
+      contained implementation — custom **command/script/shell** tools (exact
+      names) and **stdio**-transport MCP servers (prefix `mcp__<server>__`,
+      including the default stdio `browser` MCP). http custom tools and http/sse MCP
+      (network calls, not host exec) are kept. The server computes the denylist from
+      the tool catalog + MCP transports (`classifyHostExecTools`); the worker drops
+      them after assembly. Capability tradeoff: those tools are simply unavailable
+      while `sandbox_exec` is on (routing them *through* the container is a larger
+      future option, not required for containment). Residual edge: a *deferred*
+      (schema-withheld) stdio MCP tool invoked via the generic execute-extra path is
+      not caught by name/prefix — registered MCP tools (the common case) are.
 - [ ] **Mandatory SSRF-range denial** in the scope proxy's DialGuard (loopback/
       link-local/metadata) even when a scope rule would allow it (review #5).
 - [ ] Per-task **Proxy-Authorization** credential for the scope proxy (defence in

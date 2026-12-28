@@ -142,6 +142,32 @@ func TestSandboxExecToolsExcludesHostDefaults(t *testing.T) {
 	}
 }
 
+func TestDropToolsByNameOrPrefix(t *testing.T) {
+	mk := func(name string) actool.CoreTool {
+		return actool.Build(actool.Spec{Name: name, Description: name, Schema: map[string]any{"type": "object"},
+			Run: func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+				return actool.Text(""), nil
+			}})
+	}
+	tools := []actool.CoreTool{mk("report_finding"), mk("my_cmd_tool"), mk("mcp__browser__open"), mk("mcp__http_srv__q"), mk("Bash")}
+	// Drop the custom exec tool by name and all stdio-browser MCP tools by prefix.
+	got := dropToolsByNameOrPrefix(tools, []string{"my_cmd_tool"}, []string{"mcp__browser__"})
+	left := map[string]bool{}
+	for _, tl := range got {
+		left[tl.Name()] = true
+	}
+	for _, gone := range []string{"my_cmd_tool", "mcp__browser__open"} {
+		if left[gone] {
+			t.Errorf("%q should have been dropped", gone)
+		}
+	}
+	for _, kept := range []string{"report_finding", "mcp__http_srv__q", "Bash"} {
+		if !left[kept] {
+			t.Errorf("%q should have been kept", kept)
+		}
+	}
+}
+
 func TestDropToolsByName(t *testing.T) {
 	tools := []actool.CoreTool{sandboxBashTool(&mockRunner{}), sandboxReadTool(t.TempDir(), "i1")}
 	got := dropToolsByName(tools, "Bash")
