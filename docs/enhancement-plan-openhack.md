@@ -1,6 +1,10 @@
 # PurpleSpider enhancement plan — competitive analysis vs. OpenHack
 
-Status: proposal / planning. Author-reviewed against the current codebase on 2026-12-27.
+Status: **in implementation.** Author-reviewed against the current codebase on 2026-12-27;
+P0–P6 and two of three P7 items shipped and merged to `main` as of 2026-12-28. The
+per-initiative status tags and the "Decisions made (interactive)" subsection below record
+what was actually built and the scope choices the maintainer made at each step; the detailed
+anti-drift log with merge SHAs lives in [`enhancement-status.md`](./enhancement-status.md).
 
 ## 1. Where this comes from
 
@@ -47,7 +51,7 @@ findings, grey-box context, authZ coverage, and remediation hand-off.**
 
 ## 4. Prioritized initiatives
 
-### P0 — Finding validation & "Proven" status  *(highest value; also fixes a real defect)*
+### P0 — Finding validation & "Proven" status — ✅ MERGED (`704d064`)  *(highest value; also fixes a real defect)*
 **Why:** This is OpenHack's headline trust feature, and it directly addresses the overclaim
 bug we just fixed in the planner (a low-severity "weak email validation" finding was summarized
 as a confirmed "mail-header-injection bypass"). A finding should not be "confirmed" unless an
@@ -69,7 +73,7 @@ executable PoC reproduced it.
 
 **Effort:** L. **Impact:** very high (trust + regression protection).
 
-### P1 — Grey-box source-code ingestion
+### P1 — Grey-box source-code ingestion — ✅ MERGED (`d05eae9`)
 **Why:** OpenHack's "scan your code AND pentest your running app" is its biggest functional
 differentiator. Repo context lets the agent enumerate routes, spot secrets/logic flaws, and
 confirm live exploitation faster and with higher precision.
@@ -87,7 +91,7 @@ task-creation wizard (source path field — OpenHack shows a "Source code" field
 
 **Effort:** L. **Impact:** high. **Risk:** sandbox/secret-handling discipline is mandatory.
 
-### P2 — Per-role test users → authorization-matrix testing
+### P2 — Per-role test users → authorization-matrix testing — ✅ MERGED (`94897e5`)
 **Why:** Broken access control / IDOR / privilege-escalation are the highest-yield web classes
 (the sample run's criticals were all authZ). Structured per-role creds make this systematic
 rather than opportunistic.
@@ -104,7 +108,7 @@ respected.
 
 **Effort:** M. **Impact:** high.
 
-### P3 — Per-run sandbox + egress control (enabler for P0/P1)
+### P3 — Per-run sandbox + egress control (enabler for P0/P1) — ◐ P3a + P3b steps 1–2 MERGED (`07e17f6`, `19abf19`); step 3 (container) foundation on `main`, full Linux wiring deferred
 **Why:** Reproducible PoC replay and safe repo handling both need a clean, isolated, per-run
 execution environment with controlled egress (scope enforcement at the network layer, not just
 prompt-level).
@@ -116,7 +120,7 @@ the task scope; tool execution and PoC replay run inside it; teardown on complet
 
 **Effort:** M–L. **Impact:** high (safety + P0 correctness). Note Colima only shares `$HOME`.
 
-### P4 — "Copy for Agent" remediation hand-off  *(quick win)*
+### P4 — "Copy for Agent" remediation hand-off — ✅ MERGED (`60c776e`)  *(quick win)*
 **Why:** Low effort, high perceived value; turns findings into fixes.
 **What:** per-finding export that packages impact + steps + request/response + PoC + (if P1)
 source location into a ready-to-paste remediation prompt; optional **MCP endpoint** so a coding
@@ -124,7 +128,7 @@ agent (Claude Code/Codex) can pull open findings directly.
 **Where:** findings UI action + `server` export endpoint + optional MCP tool.
 **Effort:** S. **Impact:** medium-high.
 
-### P5 — Vulnerability chaining as first-class findings
+### P5 — Vulnerability chaining as first-class findings — ✅ MERGED (`6123310`)
 **Why:** Real impact is usually a chain, not a single primitive.
 **What:** a `kind=chain` finding that links ordered member findings with a combined
 impact/severity and a single end-to-end PoC (reuses P0 replay).
@@ -132,7 +136,7 @@ impact/severity and a single end-to-end PoC (reuses P0 replay).
 TodoWrite — promote that into a stored chain finding).
 **Effort:** M. **Impact:** medium-high.
 
-### P6 — Benchmark & regression harness (our "PentestBench")
+### P6 — Benchmark & regression harness (our "PentestBench") — ✅ MERGED (`7d147f6`)
 **Why:** Measure whether changes help, catch regressions (e.g. the planner overclaim), and
 answer OpenHack's "beats ARTEX" claim with our own reproducible numbers.
 **What:** a curated set of intentionally-vulnerable apps + a scored runner (confirmed-exploit
@@ -140,10 +144,54 @@ metric, not mentions) run in CI/nightly.
 **Where:** new `bench/` + compose fixtures.
 **Effort:** M. **Impact:** medium (compounding).
 
-### P7 — Surfacing & polish (lower effort)
+### P7 — Surfacing & polish (lower effort) — ◐ per-task $ cost (`e3cca8a`) + attack-surface overlay (`bdda221`) MERGED; agent-CLI backends pending
 - **Per-task $ cost**: price `db/llm_usage` token totals and show cost per task/run.
 - **Attack-surface graph**: route-centric view + "never probed" highlighting + chain overlay.
 - **Agent-CLI backends** (Claude Code / Codex) as an optional provider type.
+
+## 4a. Decisions made (interactive)
+
+Each initiative was scoped with the maintainer before building; these are the choices
+that shaped what shipped (drawn from the working session's prompts and selections).
+
+**Ordering choices.** P4 (quick win) was pulled ahead of P1; P3b step 3 was done before
+P2 (so authZ testing could land on a settled containment story). Otherwise the plan's
+sequencing held.
+
+- **P0 — validation/Proven:** built as the orthogonal `unverified | validated | proven`
+  axis (separate from triage `status`); PoC supplied marks `validated`, a reproduced
+  retest marks `proven`; the agent overclaim path (`prove_goal`) is gated on it. Replay
+  reuses the existing retest engine rather than a new worker-inline replayer (the
+  sandbox-dependent inline path was explicitly deferred).
+- **P1 — grey-box ingestion:** *containment* = **proceed host-side now, hygiene-hardened**
+  (true container isolation deferred to P3b step 3); *scope* = **full P1 in one branch**
+  (mount + read tools + code facts + correlation); *source* = **local path + git URL clone**.
+- **P2 — authZ matrix:** *execution* = a **deterministic `authz_probe` tool + an
+  `authz-matrix` skill** (not a purely prompt-driven routine); *role auth* = **full account
+  shape, headers primary** (`{role, origin, username/email, password, notes, headers}`;
+  headers replay credentials, origin-bound; username/password for agent login). Read-only
+  probes; credentials bound to a declared origin after security review.
+- **P3 — sandbox + egress:** step 3 (per-task container) scoped as **build it fully, opt-in,
+  default OFF, component-tested; maintainer verifies live**; *image* = **configurable, no
+  default bundled**; *first slice* = **containerized exec + egress firewall (sidecar)**;
+  *gating* = **a new opt-in setting, default OFF, fail-closed**. When asked what mattered
+  most, the maintainer chose **containment completeness**, which drove the
+  **assembly-layer deferred-tool closure** (host-exec tools excluded by construction —
+  zero-residual). Full same-host Linux wiring remains a documented follow-up.
+- **P4 — Copy-for-Agent:** finding → ready-to-paste remediation prompt **plus an inbound
+  MCP server** (JSON-RPC) exposing `list_findings` + `get_remediation_prompt`.
+- **P5 — chaining:** *creation* = **both** — a `report_chain` agent tool + skill **and** an
+  operator builder; *UI* = **full interactive builder**. A chain is a first-class
+  `kind=chain` finding reusing P0 validation/proven.
+- **P6 — PentestBench:** *runner* = **both, fully built now** — a deterministic scoring
+  engine + CLI **and** a live-e2e orchestrator; *fixtures* = **both** — purpose-built
+  self-contained apps (idor/ssrf/xss) **and** external-target scaffolding (Juice Shop).
+  Headline metric = **proven-recall** (confirmed exploits, not mentions). CI runs the
+  deterministic parts only.
+- **P7 — surfacing & polish:** *scope* = **all three sub-features**, built in sequence with
+  a checkpoint between each. Per-task $ cost (pricing package + editable price table) and
+  the attack-surface overlay (vuln/chain rings on the existing coverage graph) shipped;
+  **agent-CLI backends** (Claude Code / Codex as a provider type) are the remaining item.
 
 ## 5. Suggested sequencing
 
@@ -152,6 +200,12 @@ metric, not mentions) run in CI/nightly.
 3. **P1 source ingestion** → unlocks grey-box precision and feeds P2.
 4. **P2 authZ-matrix**, then **P5 chaining**.
 5. **P6 benchmark** stood up early-ish so every later change is measured; **P7** opportunistic.
+
+**Actual order built:** P3a → P3b (steps 1–2) → P0 → P4 → P1 → P3b step 3 → P2 → P5 → P6 →
+P7a ($ cost) → P7b (attack-surface overlay). Remaining: P7c (agent-CLI backends) and the
+P3b step-3 Linux same-host follow-ups. Each initiative was built on its own feature branch,
+verified (build + tests + lint, DB suites on a throwaway Postgres), taken through automated
+security-review rounds, then merged to `main`.
 
 ## 6. Risks & notes
 
