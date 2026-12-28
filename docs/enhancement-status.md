@@ -17,7 +17,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ MERGED (4 security rounds); container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `main` `19abf19` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
 | P4 | "Copy for Agent" remediation hand-off | ☑ MERGED (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools; 2 security rounds) | merged → `main` `60c776e` |
-| P1 | Grey-box source-code ingestion | ◑ full slice on branch `feat/p1-codescan` (codescan pkg + 5 worker tools + task repo field + wizard; host-side hygiene, container deferred); pre-merge | branch `feat/p1-codescan` |
+| P1 | Grey-box source-code ingestion | ☑ MERGED (codescan pkg + 5 worker tools + task repo field + wizard; host-side hygiene, container deferred; many security rounds) | merged → `main` `d05eae9` |
 | P2 | Per-role test users → authZ matrix | ☐ | — |
 | P5 | Vulnerability chaining as findings | ☐ | — |
 | P6 | Benchmark & regression harness | ☐ | — |
@@ -378,7 +378,7 @@ warnings/infos only), `check:i18n` all 5 locales match.
 
 ---
 
-## P1 — Grey-box source-code ingestion — ◑ FULL SLICE (branch `feat/p1-codescan`, 2026-12-28)
+## P1 — Grey-box source-code ingestion — ☑ MERGED (→ `main` `d05eae9`, 2026-12-28)
 
 Scope decided with the user: **host-side, hygiene-hardened** containment (true
 container isolation stays deferred to P3b step 3); **full P1 in one branch**
