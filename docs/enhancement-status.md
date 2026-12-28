@@ -354,24 +354,21 @@ happy path is verifiable).
       proxy via host.docker.internal on Docker Desktop/Colima; on Linux same-host
       (host-gateway ≠ loopback) sandbox egress fails CLOSED until a gateway-bound
       proxy or unix-socket relay lands.
-- [x] **Containment completeness (host-exec tool bypass) — CLOSED (by deny, allowlist, fail-closed)**:
-      in sandbox mode the worker drops every tool that runs in the host server
-      process rather than the container. ALLOWLIST (not denylist): ALL operator
-      custom tools (command/script/shell exec AND http egress) are dropped — only
-      built-in/system domain tools are kept; every MCP server whose transport is not
-      http/sse (stdio, incl. the default `browser`, and any unknown transport) is
-      dropped. The server computes it from the live catalog (`classifyHostExecTools`,
-      unit-tested); matching is **case-insensitive** so norma's drift aliases of a
-      capitalised name are caught too. **Fail-closed**: if the catalog read errors or
-      the seam is unset, the worker ABORTS the run rather than execute uncontained.
-      Capability tradeoff: those tools are unavailable while `sandbox_exec` is on
-      (routing them *through* the container is a larger future option). **Residual
-      (documented, narrow)**: a *deferred*/schema-withheld custom or stdio-MCP tool
-      invoked via the generic execute-extra path is registered as a deferred name,
-      not an in-list tool, so the post-assembly drop does not remove it; fully
-      airtight closure needs assembly-layer exclusion (not building those tools).
-      This requires an operator to bind a deferred host-exec tool to the worker AND
-      enable sandbox (the default worker binds none).
+- [x] **Containment completeness (host-exec tool bypass) — CLOSED, zero residual (assembly-layer)**:
+      host-executing tools are now excluded at the tool-ASSEMBLY layer
+      (`wireAgentAugment`) for a sandboxed worker — i.e. they are never *built* or
+      *connected*, so no tool, **alias, deferred name or unlock entry** for them can
+      exist. By ORIGIN, not name-string (so the earlier alias/case/snake and
+      deferred-name differentials are moot): every operator custom tool (dropped via
+      the `customKeys` set `hostTools` returns atomically with the build — no
+      classify-vs-build TOCTOU) and every MCP server whose transport is not http/sse
+      (stdio incl. the default `browser`, and any unknown transport — fail-closed via
+      `sandboxSafeMCPTransport`). Built-in/system domain tools and http/sse MCP are
+      kept. The worker's remaining post-assembly step only strips the norma
+      interactive-shell tools (shell_open/close) + sets DisableBackgroundTasks.
+      Capability tradeoff unchanged (those tools unavailable while `sandbox_exec` is
+      on; routing-through-container is a future option). Gated on worker+sandbox, so
+      the default tool-assembly path is unchanged.
 - [ ] **Mandatory SSRF-range denial** in the scope proxy's DialGuard (loopback/
       link-local/metadata) even when a scope rule would allow it (review #5).
 - [ ] Per-task **Proxy-Authorization** credential for the scope proxy (defence in
