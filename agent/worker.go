@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -421,19 +420,11 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	tools, def, cleanup := AugmentTools(ctx, "worker", base)
 	defer cleanup()
 	if sandboxActive {
+		// Host-executing custom tools and stdio/unknown-transport MCP are excluded
+		// at the assembly layer (ToolAugment) before aliases/deferred names exist —
+		// see wireAgentAugment. Here only the norma interactive-shell tools (not in
+		// that catalog) need stripping.
 		tools = dropToolsByName(tools, "shell_open", "shell_close")
-		// Drop host-executing tools that have no contained implementation (all
-		// operator custom tools; stdio/unknown MCP). FAIL CLOSED: if the denylist
-		// cannot be computed (DB error) or the seam is unset, abort the run rather
-		// than execute uncontained.
-		if SandboxExcludeHostTools == nil {
-			return "", WriteCounts{}, errors.New("sandbox_exec is on but the host-exec denylist is unavailable; refusing to run uncontained")
-		}
-		names, prefixes, err := SandboxExcludeHostTools(ctx)
-		if err != nil {
-			return "", WriteCounts{}, fmt.Errorf("sandbox_exec: cannot compute host-exec denylist, refusing to run uncontained: %w", err)
-		}
-		tools = dropToolsByNameOrPrefix(tools, names, prefixes)
 	}
 
 	// 意图是 worker 的【唯一职责、贯穿整个 run 的不变量】→ 连同启动指令、意图锚定的目标资产

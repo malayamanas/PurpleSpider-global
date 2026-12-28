@@ -22,12 +22,26 @@ import (
 // hostTools, if set, returns runtime host tools (currently the traffic tools when
 // capture is on) to add to EVERY agent's base list — the DB tools table then
 // filters them per-agent binding. Empty/nil → no host tools this run (capture off).
-func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.CoreTool, map[string][]string)) {
+// sandboxSafeMCPTransport reports whether an MCP server's transport is safe to
+// connect for a sandboxed worker: http/sse are network calls to a fixed operator
+// endpoint (not host exec). stdio execs a local process and any unknown transport
+// is treated as unsafe — both are excluded (fail-closed).
+func sandboxSafeMCPTransport(transport string) bool {
+	return transport == "http" || transport == "sse"
+}
+
+func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.CoreTool, map[string][]string, map[string]bool), sandboxed func(context.Context, string) bool) {
 	agent.ToolAugment = func(ctx context.Context, agentKey string) ([]actool.CoreTool, agent.DeferredInfo, func()) {
 		a, err := pg.GetAgentByKey(agentKey)
 		if err != nil || a == nil {
 			return nil, agent.DeferredInfo{}, nil
 		}
+		// P3b step 3: a sandboxed worker must not be given tools that run in the host
+		// server process (operator custom tools; stdio/unknown-transport MCP). We
+		// exclude them HERE — before aliases/deferred names are generated — so no
+		// alias or deferred entry can survive a later name-based drop. Fail-closed:
+		// anything not known-safe is excluded.
+		sbx := sandboxed != nil && sandboxed(ctx, agentKey)
 		var extra []actool.CoreTool
 
 		// --- skills: load visible skills into reg (used for the Skill meta-tool
@@ -82,6 +96,12 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				skillGated := gated[m.Name]
 				if !directVisible && !skillGated {
 					continue // neither directly visible nor referenced by a visible skill
+				}
+				if sbx && !sandboxSafeMCPTransport(m.Transport) {
+					// stdio (incl. the default `browser`) and any unknown transport
+					// exec/connect from the host → never connect them for a sandboxed
+					// worker, so none of their tools, aliases or deferred names exist.
+					continue
 				}
 				cl, err := connectMCP(ctx, m)
 				if err != nil {
@@ -149,9 +169,17 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 		// tools flagged deferred contribute their names to the deferred wiring so
 		// their schema is withheld (SearchExtraTools/ExecuteExtraTool), same as MCP.
 		if hostTools != nil {
-			ht, deferredBinds := hostTools()
-			extra = append(extra, ht...)
+			ht, deferredBinds, customKeys := hostTools()
+			for _, t := range ht {
+				if sbx && customKeys[t.Name()] {
+					continue // operator custom tool: runs host-side → excluded from a sandboxed worker
+				}
+				extra = append(extra, t)
+			}
 			for name, boundAgents := range deferredBinds {
+				if sbx && customKeys[name] {
+					continue // skip deferred custom-tool wiring too (no name/unlock leak)
+				}
 				if !contains(boundAgents, a.Key) {
 					continue // only defer names this agent is actually bound to
 				}

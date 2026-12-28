@@ -37,7 +37,7 @@ func jsonResult(v any) (actool.Result, error) {
 // decides who actually sees any of them.
 //
 //nolint:unused // used as the hostTools provider in wireAgentAugment
-func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
+func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string, map[string]bool) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
 	tools = append(tools, s.findingRetestTools()...)
 	tools = append(tools, s.platformTools()...) // 平台操作工具(建改 skill/工具/MCP，给 Auto 用)
@@ -45,7 +45,15 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	custom, err := s.customTools()
 	if err != nil {
 		log.Printf("[custom-tool] failed to load: %v", err)
-		return tools, nil
+		return tools, nil, nil
+	}
+	// customKeys records which tool names are operator-defined custom tools (they
+	// execute/egress in the host server process). The sandbox assembly uses this to
+	// drop them for a contained worker — by ORIGIN, not by name-string, atomically
+	// with the build (no classify-vs-build TOCTOU).
+	customKeys := make(map[string]bool, len(custom))
+	for _, t := range custom {
+		customKeys[t.Name()] = true
 	}
 	tools = append(tools, custom...)
 	// deferred custom tools → name -> its bound agent keys. ToolAugment turns a
@@ -58,7 +66,7 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 			deferred[t.Key] = t.Agents
 		}
 	}
-	return tools, deferred
+	return tools, deferred, customKeys
 }
 
 // orchestrationTools returns the cross-task tool set. Bound per-agent via the
