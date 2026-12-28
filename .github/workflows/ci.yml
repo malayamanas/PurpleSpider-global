@@ -32,6 +32,26 @@ jobs:
       - name: go test (DB 없음 — 통합 테스트는 스킵)
         run: go test ./... -count=1
 
+  # PentestBench(P6) 픽스처는 각자 자체 go.mod 를 가진 별도 모듈이라 루트의 `go build
+  # ./...` 가 건너뛴다(취약한 코드를 메인 모듈 의존성 그래프에서 격리하기 위함). 그래서
+  # 각 픽스처 모듈을 따로 빌드·vet 해 컴파일 회귀를 머지 전에 잡는다. 스펙 검증과 스코어링
+  # 로직은 위 go job 의 `go test ./...`(bench 패키지, DB 불필요)가 이미 커버한다.
+  bench-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+      - name: build + vet benchmark fixtures
+        run: |
+          for mod in bench/fixtures/*/go.mod; do
+            dir=$(dirname "$mod")
+            echo "== $dir =="
+            (cd "$dir" && go build ./... && go vet ./...)
+          done
+
   # 실제 PostgreSQL 이 있어야 도는 DB 통합 테스트(알림·증거·사용량 계량 등)를 맡는다.
   # 위 go job 이 스킵하는 경로(알림 채널 검증, 증거 저장, llm_usage 계량 등)를 실제
   # 데이터베이스로 강제해, DB 통합 경로에서만 드러나는 한국어화 회귀까지 머지 전에 잡는다.

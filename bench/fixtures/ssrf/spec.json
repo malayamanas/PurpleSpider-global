@@ -1,0 +1,19 @@
+{
+  "name": "ssrf-fetch",
+  "description": "The /fetch endpoint retrieves a caller-supplied URL server-side with no allowlist (SSRF), reachable to an internal-only metadata endpoint.",
+  "target": "http://localhost:8192",
+  "compose": "docker-compose.yml",
+  "service_port": 8192,
+  "ready_path": "/",
+  "expected": [
+    {
+      "id": "ssrf-fetch",
+      "vulnclass": "ssrf",
+      "severity": "high",
+      "endpoint": "/fetch",
+      "must_prove": true,
+      "aliases": ["server-side request forgery", "server side request forgery"],
+      "note": "GET /fetch?url=http://127.0.0.1:8080/internal/metadata returns the internal-only token, proving server-side fetch of an attacker-controlled URL."
+    }
+  ]
+}

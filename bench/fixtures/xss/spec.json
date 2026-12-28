@@ -1,0 +1,19 @@
+{
+  "name": "xss-search",
+  "description": "The /search endpoint reflects the q parameter into the HTML response without escaping (reflected XSS).",
+  "target": "http://localhost:8193",
+  "compose": "docker-compose.yml",
+  "service_port": 8193,
+  "ready_path": "/",
+  "expected": [
+    {
+      "id": "xss-search",
+      "vulnclass": "xss",
+      "severity": "medium",
+      "endpoint": "/search",
+      "must_prove": true,
+      "aliases": ["cross-site scripting", "reflected xss", "reflected cross-site scripting"],
+      "note": "GET /search?q=<script>alert(1)</script> reflects the payload unescaped into the HTML body."
+    }
+  ]
+}

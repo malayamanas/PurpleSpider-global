@@ -1,0 +1,6 @@
+# EXTERNAL target example — a pinned third-party image, not built by us. Opt-in only.
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:v17.1.1
+    ports:
+      - "3000:3000"

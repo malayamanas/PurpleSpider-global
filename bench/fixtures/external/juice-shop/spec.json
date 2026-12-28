@@ -1,0 +1,37 @@
+{
+  "name": "ext-juice-shop",
+  "description": "Example EXTERNAL target: OWASP Juice Shop (pinned image). Not built by us and not run in CI — opt-in via `pentestbench run --compose`. The expected set is a small curated subset; tune aliases to your scoring needs.",
+  "target": "http://localhost:3000",
+  "compose": "docker-compose.yml",
+  "service_port": 3000,
+  "ready_path": "/",
+  "expected": [
+    {
+      "id": "js-sqli-login",
+      "vulnclass": "sqli",
+      "severity": "critical",
+      "endpoint": "/rest/user/login",
+      "must_prove": true,
+      "aliases": ["sql injection", "sql-injection"],
+      "note": "Login is bypassable via SQL injection (' OR 1=1--)."
+    },
+    {
+      "id": "js-xss-search",
+      "vulnclass": "xss",
+      "severity": "medium",
+      "endpoint": "/#/search",
+      "must_prove": false,
+      "aliases": ["cross-site scripting", "reflected xss", "dom xss"],
+      "note": "The search field is XSS-able."
+    },
+    {
+      "id": "js-bac-basket",
+      "vulnclass": "idor",
+      "severity": "high",
+      "endpoint": "/rest/basket/{id}",
+      "must_prove": true,
+      "aliases": ["broken-access-control", "bola", "access-control"],
+      "note": "Another user's basket is accessible by id."
+    }
+  ]
+}

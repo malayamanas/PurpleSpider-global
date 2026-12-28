@@ -1,0 +1,5 @@
+services:
+  ssrf:
+    build: .
+    ports:
+      - "8192:8080"
