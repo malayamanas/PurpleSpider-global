@@ -237,6 +237,13 @@ type Manager struct {
 	// agents egress through a per-task sandbox.AllowlistProxy bound to that task's
 	// intercept rules (chained in front of the recording proxy). Default off; opt-in.
 	egressScopeOn bool
+	// sandboxExecOn gates P3b step 3: when on, each task's worker shell execution
+	// runs inside a per-task ephemeral container (sandbox.Sandbox) with egress
+	// forced through the scope proxy. Default off; opt-in; fail-closed when Docker
+	// is unavailable or no image is set. sandboxImage is the operator-supplied
+	// image (no default is bundled).
+	sandboxExecOn bool
+	sandboxImage  string
 	llmRecOn      bool // LLM 录制开关（默认关；settings.llm_record）
 	// 联网搜索开关与来源（默认关；settings.web_search_*）。brave-free 需要 braveKey；tavily 需要 tavilyKey。
 	// webSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关。
@@ -256,6 +263,8 @@ type Manager struct {
 const (
 	settingTrafficCapture      = "traffic_capture"
 	settingEgressScopeEnforce  = "egress_scope_enforce"
+	settingSandboxExec         = "sandbox_exec"  // P3b step 3: containerize worker exec (opt-in)
+	settingSandboxImage        = "sandbox_image" // operator-supplied container image (no default)
 	settingAgentTrafficBinding = "agent_traffic_binding"
 	settingWebSearchOn         = "web_search_enabled"
 	settingWebSearchBackend    = "web_search_backend"
@@ -434,6 +443,10 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// P3b egress scope enforcement (default off; opt-in). Read once here; takes
 	// effect for task-agent bundles built after it is toggled on.
 	m.egressScopeOn = pg.GetBool(settingEgressScopeEnforce, false)
+	m.sandboxExecOn = pg.GetBool(settingSandboxExec, false)
+	if v, ok, _ := pg.GetSetting(settingSandboxImage); ok {
+		m.sandboxImage = v
+	}
 	// LLM 录制开关（默认关）。录制器每次调用时读取此标志。
 	m.llmRecOn = pg.GetBool(settingLLMRecord, false)
 	// Load persisted web-search config (default: off, ddgs).
@@ -495,6 +508,44 @@ func (m *Manager) SetEgressScopeEnforced(on bool) error {
 	}
 	m.mu.Lock()
 	m.egressScopeOn = on
+	m.mu.Unlock()
+	return nil
+}
+
+// SandboxExecEnabled reports whether P3b step-3 containerized exec is on.
+func (m *Manager) SandboxExecEnabled() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.sandboxExecOn
+}
+
+// SandboxImage returns the operator-supplied sandbox container image ("" = unset).
+func (m *Manager) SandboxImage() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.sandboxImage
+}
+
+// SetSandboxExecEnabled persists and applies the containerized-exec toggle. Like
+// the egress toggle it takes effect for task-agent bundles built after this call.
+func (m *Manager) SetSandboxExecEnabled(on bool) error {
+	if err := m.pg.SetBool(settingSandboxExec, on); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.sandboxExecOn = on
+	m.mu.Unlock()
+	return nil
+}
+
+// SetSandboxImage persists and applies the sandbox image.
+func (m *Manager) SetSandboxImage(image string) error {
+	image = strings.TrimSpace(image)
+	if err := m.pg.SetSetting(settingSandboxImage, image); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.sandboxImage = image
 	m.mu.Unlock()
 	return nil
 }

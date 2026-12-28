@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -33,22 +34,37 @@ const dockerCmdTimeout = 60 * time.Second
 // ErrDockerUnavailable is returned when the docker daemon cannot be reached.
 var ErrDockerUnavailable = errors.New("sandbox: docker is not available")
 
+// defaultForwarderImage is the tiny image used for the egress sidecar; it only
+// needs socat. Overridable via Options.ForwarderImage.
+const defaultForwarderImage = "alpine/socat"
+
+// forwarderListenPort is the port the sidecar listens on inside the task network;
+// the task container's proxy env points here.
+const forwarderListenPort = 3128
+
 // Options configures a per-task sandbox container.
 type Options struct {
-	TaskID   string            // task id; used to name the network/container
-	Image    string            // operator-supplied image (must already be present/pullable)
-	HostDir  string            // absolute host path bind-mounted into the container
-	WorkDir  string            // working directory inside the container (the mount target)
-	ProxyEnv map[string]string // HTTP(S)_PROXY etc. pointing at the per-task scope proxy
-	MemLimit string            // optional, e.g. "2g"; empty = no limit
-	CPUs     string            // optional, e.g. "2"; empty = no limit
+	TaskID  string // task id; used to name the network/container
+	Image   string // operator-supplied image (must already be present/pullable)
+	HostDir string // absolute host path bind-mounted into the container
+	WorkDir string // working directory inside the container (the mount target)
+	// ProxyTarget is the host:port the egress sidecar forwards to — the per-task
+	// scope proxy's address as reachable from a container (e.g. the docker bridge
+	// gateway on Linux, or host.docker.internal:<port> in the Colima dev setup).
+	// Empty = no egress sidecar (the container then has NO egress at all).
+	ProxyTarget string
+	// ForwarderImage overrides the sidecar image (default alpine/socat).
+	ForwarderImage string
+	MemLimit       string // optional, e.g. "2g"; empty = no limit
+	CPUs           string // optional, e.g. "2"; empty = no limit
 }
 
-// Sandbox is a running per-task container plus its dedicated network.
+// Sandbox is a running per-task container, its egress sidecar, and their network.
 type Sandbox struct {
 	TaskID      string
 	ContainerID string
 	Network     string
+	Forwarder   string // sidecar container name; empty when no egress
 }
 
 // DockerAvailable reports whether the docker daemon is reachable.
@@ -94,10 +110,20 @@ func networkCreateArgs(name string) []string {
 	}
 }
 
+// egressNetworkName is the per-task network the sidecar uses to reach the proxy.
+func egressNetworkName(name string) string { return name + "-egress" }
+
+// egressNetworkCreateArgs builds a per-task bridge (with NAT) that ONLY the task's
+// egress sidecar joins — never the shared default bridge, so no other container
+// can reach the sidecar's forwarder port and use it as an open relay.
+func egressNetworkCreateArgs(name string) []string {
+	return []string{"network", "create", "--driver", "bridge", egressNetworkName(name)}
+}
+
 // runArgs builds the `docker run` args for the task container. It is pure so the
 // construction (mounts, network, proxy env, no-new-privileges, keep-alive) can be
 // asserted without invoking docker.
-func runArgs(o Options, network, name, user string) []string {
+func runArgs(o Options, network, name, user string, proxyEnv map[string]string) []string {
 	args := []string{
 		"run", "-d",
 		"--name", name,
@@ -115,10 +141,8 @@ func runArgs(o Options, network, name, user string) []string {
 	if o.CPUs != "" {
 		args = append(args, "--cpus", o.CPUs)
 	}
-	// Proxy env in deterministic order is not required for correctness; callers
-	// pass a small fixed set. Range is fine.
-	for k, v := range o.ProxyEnv {
-		args = append(args, "-e", k+"="+v)
+	for _, k := range sortedKeys(proxyEnv) {
+		args = append(args, "-e", k+"="+proxyEnv[k])
 	}
 	args = append(args, o.Image,
 		// Keep the container alive without assuming a specific init; sh exists in
@@ -156,6 +180,7 @@ func Start(ctx context.Context, o Options) (*Sandbox, error) {
 		return nil, err // includes refusal to run as root (uid 0)
 	}
 	name := sandboxName(o.TaskID)
+	fwdName := name + "-fwd"
 	// Clear any stale leftovers from a previous run/crash before (re)creating.
 	removeSandbox(ctx, name)
 
@@ -163,13 +188,84 @@ func Start(ctx context.Context, o Options) (*Sandbox, error) {
 		return nil, fmt.Errorf("sandbox: create network: %w: %s", err, out)
 	}
 	sb := &Sandbox{TaskID: o.TaskID, Network: name}
-	out, err := runDocker(ctx, runArgs(o, name, name, user)...)
+
+	// Egress sidecar: the task network is --internal, so the container's only path
+	// out is this forwarder, which bridges the internal network to the scope proxy.
+	var proxyEnv map[string]string
+	if strings.TrimSpace(o.ProxyTarget) != "" {
+		if err := startForwarder(ctx, o, name, fwdName); err != nil {
+			removeSandbox(ctx, name)
+			return nil, err
+		}
+		sb.Forwarder = fwdName
+		purl := fmt.Sprintf("http://%s:%d", fwdName, forwarderListenPort)
+		proxyEnv = map[string]string{
+			"HTTP_PROXY": purl, "HTTPS_PROXY": purl, "ALL_PROXY": purl,
+			"http_proxy": purl, "https_proxy": purl, "all_proxy": purl,
+		}
+	}
+
+	out, err := runDocker(ctx, runArgs(o, name, name, user, proxyEnv)...)
 	if err != nil {
 		removeSandbox(ctx, name)
 		return nil, fmt.Errorf("sandbox: run container: %w: %s", err, out)
 	}
 	sb.ContainerID = strings.TrimSpace(out)
 	return sb, nil
+}
+
+// startForwarder launches the egress sidecar: a socat forwarder that listens on
+// the internal task network and relays TCP to the scope proxy. It is created on
+// the default bridge (so it can reach ProxyTarget, e.g. host.docker.internal or
+// the docker gateway) and then also attached to the internal task network (so the
+// task container can reach it). The task container, on the internal network only,
+// can reach nothing but this sidecar.
+func startForwarder(ctx context.Context, o Options, taskNet, fwdName string) error {
+	image := o.ForwarderImage
+	if image == "" {
+		image = defaultForwarderImage
+	}
+	target := o.ProxyTarget
+	// The sidecar joins the per-task egress network (NAT, reaches the proxy), never
+	// the shared default bridge — so no unrelated container can use it as a relay.
+	if out, err := runDocker(ctx, egressNetworkCreateArgs(taskNet)...); err != nil {
+		return fmt.Errorf("sandbox: create egress network: %w: %s", err, out)
+	}
+	// alpine/socat's entrypoint is socat; args are its address pair. Hardened:
+	// non-root, read-only rootfs, caps dropped. (Operators should pin
+	// ForwarderImage by digest; a hardcoded default digest is arch-brittle.)
+	runArgs := []string{
+		"run", "-d",
+		"--name", fwdName,
+		"--network", egressNetworkName(taskNet),
+		"--add-host", "host.docker.internal:host-gateway", // reach the host proxy in dev
+		"--security-opt", "no-new-privileges",
+		"--cap-drop", "ALL",
+		"--read-only",
+		"--user", "65534:65534", // nobody; socat on port >1024 needs no privilege
+		"--pids-limit", "64",
+		image,
+		fmt.Sprintf("TCP-LISTEN:%d,fork,reuseaddr", forwarderListenPort),
+		"TCP:" + target,
+	}
+	if out, err := runDocker(ctx, runArgs...); err != nil {
+		return fmt.Errorf("sandbox: start egress sidecar: %w: %s", err, out)
+	}
+	// Attach the sidecar to the internal task network so the task container (which
+	// has no other route) can reach it by name.
+	if out, err := runDocker(ctx, "network", "connect", taskNet, fwdName); err != nil {
+		return fmt.Errorf("sandbox: attach egress sidecar to task network: %w: %s", err, out)
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // maxExecOutput caps the combined stdout+stderr Exec buffers in the host process,
@@ -305,11 +401,35 @@ func (s *Sandbox) Close(ctx context.Context) {
 	s.ContainerID = ""
 }
 
-// removeSandbox force-removes the named container and network, ignoring errors
-// (they are absent on a clean slate).
+// removeSandbox force-removes the task container, its egress sidecar and both
+// networks, ignoring absent-resource errors. Cleanup runs on a context detached
+// from the caller's cancellation (with its own timeout) so a cancelled/expired
+// Start or Close still tears everything down rather than leaking a live egress
+// path. The networks can only be removed once their containers are gone.
 func removeSandbox(ctx context.Context, name string) {
-	_, _ = runDocker(ctx, "rm", "-f", name)
-	_, _ = runDocker(ctx, "network", "rm", name)
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dockerCmdTimeout)
+	defer cancel()
+	_, _ = runDocker(cctx, "rm", "-f", name)
+	_, _ = runDocker(cctx, "rm", "-f", name+"-fwd")
+	_, _ = runDocker(cctx, "network", "rm", name)
+	_, _ = runDocker(cctx, "network", "rm", egressNetworkName(name))
+}
+
+// ReapOrphans removes any ps-sbx-* containers and networks left by a prior crash
+// or restart. Call it once at server startup. Best-effort; errors are ignored.
+func ReapOrphans(ctx context.Context) {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dockerCmdTimeout)
+	defer cancel()
+	if out, err := runDocker(cctx, "ps", "-aq", "--filter", "name=^ps-sbx-"); err == nil {
+		for _, id := range strings.Fields(out) {
+			_, _ = runDocker(cctx, "rm", "-f", id)
+		}
+	}
+	if out, err := runDocker(cctx, "network", "ls", "--filter", "name=^ps-sbx-", "--format", "{{.Name}}"); err == nil {
+		for _, n := range strings.Fields(out) {
+			_, _ = runDocker(cctx, "network", "rm", n)
+		}
+	}
 }
 
 // runDocker runs a docker control command with a bounded timeout.
