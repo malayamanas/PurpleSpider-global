@@ -289,6 +289,17 @@ func ensureRunDir(base string, taskID, intentID int64) string {
 // cmdOutDir is the SDK large-tool-output spill dir under an agent's run dir.
 func cmdOutDir(dir string) string { return filepath.Join(dir, "cmd-output") }
 
+// sandboxWorkspace is the ONLY host directory bind-mounted into a task's sandbox
+// container: <workDir>/tasks/<taskID>/sandbox. Keeping the mount to this dedicated
+// subtree means the task's host-managed dirs (runDir, transcripts, cmd-output —
+// all under <workDir>/tasks/<taskID>/i<intentID>/…) are NOT container-reachable, so
+// a sandboxed worker can neither read another agent's captured output nor tamper
+// with host-side spill. It lives under the task dir so existing task cleanup/
+// archival reaps it.
+func sandboxWorkspace(workDir string, taskID int64) string {
+	return filepath.Join(workDir, "tasks", fmt.Sprintf("%d", taskID), "sandbox")
+}
+
 func workerSystem(proxyAddr, caCert, dataDir, runDir string) string {
 	body := renderSystem("worker", workerDefaultTmpl, WorkerVars{ProxyAddr: proxyAddr, DataDir: dataDir, Now: nowStr()})
 	// caCert is present only when the recording MITM is on, which is exactly when
@@ -377,13 +388,40 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// base = built-in worker tools ∪ host tools (traffic) ∪ default tools (incl. Bash);
 	// then augment with the agent's visible skills/MCP. During the SDK settlement
 	// phase, Bash is hidden via Settlement.DisabledTools (no local gating needed).
+	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID})
+	// 本次意图的专属工作目录 <workDir>/tasks/<taskID>/i<intentID>。沙箱模式下文件工具
+	// 受限于此目录(os.Root)，容器 Bash 也在此目录执行,故提前求出。
+	runDir := ensureRunDir(w.workDir, taskID, intent.ID)
+
 	base := append(tsx.WorkerTools(), w.extraTools...)
 	// worker 刻意不给 MultiEdit/Glob/Grep：文件精改用 Edit、检索走 Bash(grep/find)，
 	// 收敛工具面、减少低价值调用。其余 SDK 默认工具(Read/Write/Edit/LS/Bash/Sleep)照常。
-	base = append(base, defaultToolsExcept("MultiEdit", "Glob", "Grep")...)
-	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID})
+	// P3b step 3: when containerized exec is active for this task, swap the host
+	// exec/file defaults for contained ones (Bash in the sandbox container; file
+	// tools os.Root-confined to runDir) and strip host interactive-shell tools.
+	sandboxActive := false
+	if SandboxFor != nil {
+		if runner := SandboxFor(ctx, "worker"); runner != nil {
+			sandboxActive = true
+			// The sandbox bind-mounts ONLY <workDir>/tasks/<taskID>/sandbox (not the
+			// whole task dir), so host-managed dirs (transcripts, cmd-output, runDir)
+			// stay outside the container's reach. The agent's file tools + Bash share
+			// this dedicated workspace; the run subdir matches runner.WorkSubdir().
+			sbxWork := filepath.Join(sandboxWorkspace(w.workDir, taskID), runner.WorkSubdir())
+			_ = os.MkdirAll(sbxWork, 0o750)
+			sbxTools, excl := sandboxExecTools(runner, sbxWork)
+			base = append(base, defaultToolsExcept(excl...)...)
+			base = append(base, sbxTools...)
+		}
+	}
+	if !sandboxActive {
+		base = append(base, defaultToolsExcept("MultiEdit", "Glob", "Grep")...)
+	}
 	tools, def, cleanup := AugmentTools(ctx, "worker", base)
 	defer cleanup()
+	if sandboxActive {
+		tools = dropToolsByName(tools, "shell_open", "shell_close")
+	}
 
 	// 意图是 worker 的【唯一职责、贯穿整个 run 的不变量】→ 连同启动指令、意图锚定的目标资产
 	// 原始数据一起放进 system prompt：system 每次 run 都重新拼一遍、绝不会被 compaction 压掉，
@@ -391,8 +429,6 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// 混入 per-intent 易变数据、失去跨意图缓存复用；这是刻意的取舍（意图丢失比省 token 严重得多）。
 	// 与 planner「态势块放 user turn」分叉是有意的：planner 本身是产意图的那个、没有单一 mandate，
 	// worker 有。仅【全局态势 overview】留在启动 user 消息里——它可降级、容忍 stale，压掉无碍。
-	// 本次意图的专属工作目录 <workDir>/tasks/<taskID>/i<intentID>，引擎侧先建好。
-	runDir := ensureRunDir(w.workDir, taskID, intent.ID)
 	// The run-wide intent is not the current tool action. Do not forward it or
 	// inherit a parent run's background into the action reviewer.
 	ctx = intercept.WithReviewContext(ctx, runDir, intercept.ReviewBackground{})
@@ -464,8 +500,14 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// clamped(被任务 deadline 夹逼)时用 PromptByReason:因超时=任务到点→任务超时词,
 		// 因步数=夹逼窗口内步数先耗尽→回落 per-run 词。非 clamped 维持纯 per-run。
 		Settlement: settle,
+		// In sandbox mode disable the SDK background-task tools (TaskOutput/TaskStop/
+		// TaskList/Monitor): they manage host background processes and would be an
+		// uncontained execution path alongside the contained Bash.
+		DisableBackgroundTasks: sandboxActive,
 		// large tool output spills to cmd-output/ with a head + pointer (SDK tool.Capture);
-		// full output preserved on disk. 截断上限用 SDK 默认(30000 字符)。
+		// full output preserved on disk. 截断上限用 SDK 默认(30000 字符)。 runDir is NOT
+		// bind-mounted into the sandbox (only <taskDir>/sandbox is), so the spill dir
+		// stays out of the container's reach without special-casing it here.
 		ToolOutputDir: cmdOutDir(runDir),
 		Compaction:    compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
 		Todos:         actool.NewTodoStore(),                  // 会话级临时待办（TodoWrite），纯规划用，退出即丢

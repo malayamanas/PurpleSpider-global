@@ -3135,6 +3135,16 @@
       "on": "On · Enforcing task scope at the network layer",
       "off": "Off · Scope enforced at the prompt layer only"
     },
+    "sandboxExec": {
+          "title": "Containerized Execution (Sandbox)",
+          "desc": "Experimental, off by default. When on, each task's worker shell commands run inside a per-task ephemeral container with no direct network egress — all traffic is forced through the task's scope proxy — as a non-root, capability-dropped user; file tools are confined to the run directory. Requires Docker, a configured image, and Egress Scope Enforcement on. <b>Fails closed</b>: if a sandbox can't be provisioned, shell commands error rather than running on the host. Takes effect for tasks whose agents are built after toggling.",
+          "on": "On · Worker shell runs in a per-task container",
+          "off": "Off · Worker shell runs on the host",
+          "imageLabel": "Sandbox image",
+          "imagePlaceholder": "e.g. registry.example.com/pentest:tag",
+          "imageSave": "Save",
+          "imageHint": "Container image used for execution (must contain the tools the agent needs). No default is bundled; the operator supplies and trusts it. Pin by digest where possible."
+    },
     "agentBinding": {
       "title": "Automatic Agent Traffic Binding",
       "desc": "Off by default. When on, the report agent that runs when a finding is recorded cross-checks existing HTTP requests/responses, links the relevant traffic, and then writes the report. <b>Inspecting packets and making extra tool calls increases token usage.</b><br></br>It can still report normally when the traffic is TCP, no packets were captured, or there is no matching traffic. This switch does not affect traffic capture, manual linking, or viewing saved evidence. It applies starting from the next round of agents, and turning it off immediately rejects new automatic links.",

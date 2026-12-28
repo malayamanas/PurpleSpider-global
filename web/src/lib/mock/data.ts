@@ -3453,6 +3453,8 @@ export const tools: Tool[] = [
 export const settings: Settings = {
   traffic_capture: true,
   egress_scope_enforce: false,
+  sandbox_exec: false,
+  sandbox_image: "",
   agent_traffic_binding: false,
   llm_record: false,
   web_search_enabled: true,

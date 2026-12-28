@@ -576,6 +576,23 @@ func (s *Server) evictAllTaskRuntime() {
 			_ = sp.Close()
 		}
 	}
+	// A rebuilt/closed scope proxy invalidates every sandbox (its egress sidecar
+	// forwards to that proxy), so tear down the per-task sandboxes too; they are
+	// re-provisioned on the next worker run under the new settings.
+	s.taskSandboxMu.Lock()
+	oldSandboxes := s.taskSandboxes
+	s.taskSandboxes = map[string]*sandbox.Sandbox{}
+	s.sandboxFailLog = map[string]bool{}
+	s.taskSandboxMu.Unlock()
+	if len(oldSandboxes) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		for _, sb := range oldSandboxes {
+			if sb != nil {
+				sb.Close(ctx)
+			}
+		}
+	}
 }
 
 // forgetTaskAgents removes a task's cached bundle AND closes its egress proxy. It is the
@@ -591,6 +608,7 @@ func (s *Server) forgetTaskAgents(id string) {
 		_ = sp.Close()
 	}
 	s.forgetTaskRepo(id)
+	s.forgetTaskSandbox(id)
 }
 
 func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
@@ -793,6 +811,13 @@ func (s *Server) buildTaskScopeProxy(t *Task) (*sandbox.AllowlistProxy, string) 
 			})
 		}()
 	}
+	// Always bind loopback — never expose the proxy on non-loopback interfaces. The
+	// sandbox's egress sidecar reaches it via host.docker.internal, which routes to
+	// host loopback on Docker Desktop / Colima (verified). On a Linux same-host
+	// deployment host.docker.internal maps to the bridge gateway (not loopback), so
+	// the sidecar cannot reach a loopback proxy there — sandbox egress fails CLOSED
+	// until a Linux reachability path (gateway-bound proxy or a unix-socket relay)
+	// lands; that is a documented step-3 follow-up, chosen over exposing the proxy.
 	addr, err := proxy.Start("127.0.0.1:0")
 	if err != nil {
 		log.Printf("[egress-scope] task %s: start proxy: %v", t.ID, err)

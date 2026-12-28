@@ -209,6 +209,13 @@ type Server struct {
 	taskRepos  map[string]*taskRepoHandle
 	taskRepoMu sync.Mutex
 
+	// taskSandboxes holds the per-task containerized-exec sandbox (P3b step 3),
+	// provisioned lazily on first worker exec when sandbox_exec is on, torn down
+	// with the task. Its own mutex: start/teardown shell out to docker.
+	taskSandboxes  map[string]*sandbox.Sandbox
+	taskSandboxMu  sync.Mutex
+	sandboxFailLog map[string]bool // de-dupes per-task provisioning-failure logs
+
 	// Cold task archives run through one persistent FIFO worker. The buffered wake
 	// channel coalesces enqueue bursts; the database remains the source of truth.
 	archiveWake chan struct{}
@@ -250,7 +257,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
 		taskAgents: map[string]*taskAgentBundle{}, taskProxies: map[string]*sandbox.AllowlistProxy{},
-		taskRepos: map[string]*taskRepoHandle{}, archiveWake: make(chan struct{}, 1)}
+		taskRepos: map[string]*taskRepoHandle{}, taskSandboxes: map[string]*sandbox.Sandbox{},
+		sandboxFailLog: map[string]bool{}, archiveWake: make(chan struct{}, 1)}
 	// First-run protection: cache the password hash and, while none is set, issue
 	// the console setup token (or apply PurpleSpider_ADMIN_PASSWORD) before any request.
 	s.bootstrapAuth()
@@ -341,6 +349,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
 		s.seedCodeTools()          // P1 grey-box source tools (default-bound to worker)
 		s.purgeCodeCache()         // P1 clear any repo clones orphaned by a prior crash/restart
+		s.wireSandboxExec()        // P3b step 3: install the agent containerized-exec seam
+		sandbox.ReapOrphans(s.ctx) // P3b step 3: clear ps-sbx-* left by a prior crash/restart
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
 		}
@@ -3473,6 +3483,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"output_language":          outputLang, // 사용자 대면 출력 언어(en/ko/zh/es/ja)
 		"traffic_capture":          s.m.TrafficEnabled(),
 		"egress_scope_enforce":     s.m.EgressScopeEnforced(),
+		"sandbox_exec":             s.m.SandboxExecEnabled(),
+		"sandbox_image":            s.m.SandboxImage(),
 		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
 		"llm_record":               s.m.LLMRecordEnabled(),
 		"web_search_enabled":       on,
@@ -3542,10 +3554,12 @@ func (s *Server) pgDetectPython(w http.ResponseWriter, r *http.Request) {
 // off, agents get no proxy config, no traffic tools, and no proxy prompt content.
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		TrafficCapture      *bool `json:"traffic_capture"`
-		EgressScopeEnforce  *bool `json:"egress_scope_enforce"` // P3b 网络层范围强制（默认关）；对之后构建的任务 agent 生效
-		AgentTrafficBinding *bool `json:"agent_traffic_binding"`
-		LLMRecord           *bool `json:"llm_record"` // LLM 录制开关（默认关）；即时生效，无需重建 agent
+		TrafficCapture      *bool   `json:"traffic_capture"`
+		EgressScopeEnforce  *bool   `json:"egress_scope_enforce"` // P3b 网络层范围强制（默认关）；对之后构建的任务 agent 生效
+		SandboxExec         *bool   `json:"sandbox_exec"`         // P3b step 3 容器化执行（默认关）
+		SandboxImage        *string `json:"sandbox_image"`        // 容器镜像（运营方提供,无默认）
+		AgentTrafficBinding *bool   `json:"agent_traffic_binding"`
+		LLMRecord           *bool   `json:"llm_record"` // LLM 录制开关（默认关）；即时生效，无需重建 agent
 		// Web search. WebSearchEnabled/Backend toggle the tool + backend; BraveKey/TavilyKey
 		// are optional — omit (null) to leave a stored key untouched, send "" to clear.
 		WebSearchEnabled *bool   `json:"web_search_enabled"`
@@ -3729,6 +3743,21 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// new setting. Done directly rather than relying on the `changed`→applyLLM path,
 		// which only rebuilds when the LLM is configured — a security toggle must not
 		// depend on that.
+		s.evictAllTaskRuntime()
+	}
+	if req.SandboxImage != nil {
+		if err := s.m.SetSandboxImage(*req.SandboxImage); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		s.evictAllTaskRuntime()
+	}
+	if req.SandboxExec != nil {
+		if err := s.m.SetSandboxExecEnabled(*req.SandboxExec); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		// Rebuild task runtime so the next run picks up the new execution substrate.
 		s.evictAllTaskRuntime()
 	}
 	if req.GlobalProxy != nil {

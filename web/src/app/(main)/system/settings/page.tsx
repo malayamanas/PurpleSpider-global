@@ -38,6 +38,9 @@ export default function SystemSettingsPage() {
   const [trafficCapture, setTrafficCapture] = React.useState(false);
   const [egressScope, setEgressScope] = React.useState(false);
   const [agentTrafficBinding, setAgentTrafficBinding] = React.useState(false);
+  const [sandboxExec, setSandboxExec] = React.useState(false);
+  const [sandboxImageInput, setSandboxImageInput] = React.useState("");
+  const [savingSandboxImage, setSavingSandboxImage] = React.useState(false);
   const [webSearch, setWebSearch] = React.useState(false);
   const [backend, setBackend] = React.useState("ddgs");
   const [braveKeySet, setBraveKeySet] = React.useState(false);
@@ -70,6 +73,8 @@ export default function SystemSettingsPage() {
   const apply = React.useCallback((s: Settings) => {
     setTrafficCapture(!!s.traffic_capture);
     setEgressScope(!!s.egress_scope_enforce);
+    setSandboxExec(!!s.sandbox_exec);
+    setSandboxImageInput(s.sandbox_image || "");
     setAgentTrafficBinding(!!s.agent_traffic_binding);
     setWebSearch(!!s.web_search_enabled);
     setBackend(s.web_search_backend || "ddgs");
@@ -158,6 +163,24 @@ export default function SystemSettingsPage() {
       .then(apply)
       .catch(() => setEgressScope(!v)) // revert on failure
       .finally(() => setSaving(false));
+  };
+
+  const toggleSandboxExec = (v: boolean) => {
+    setSandboxExec(v); // optimistic
+    setSaving(true);
+    api
+      .setSettings({ sandbox_exec: v })
+      .then(apply)
+      .catch(() => setSandboxExec(!v)) // revert on failure
+      .finally(() => setSaving(false));
+  };
+
+  const saveSandboxImage = () => {
+    setSavingSandboxImage(true);
+    api
+      .setSettings({ sandbox_image: sandboxImageInput.trim() })
+      .then(apply)
+      .finally(() => setSavingSandboxImage(false));
   };
 
   const toggleInjectPlanner = (v: boolean) => {
@@ -350,6 +373,47 @@ export default function SystemSettingsPage() {
               disabled={!loaded || saving}
               onCheckedChange={toggleEgressScope}
             />
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              {t("sandboxExec.title")}
+            </CardTitle>
+            <CardDescription>{t.rich("sandboxExec.desc", richTags)}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="sandbox-exec" className="text-sm font-normal text-muted-foreground">
+                {sandboxExec ? t("sandboxExec.on") : t("sandboxExec.off")}
+              </Label>
+              <Switch
+                id="sandbox-exec"
+                checked={sandboxExec}
+                disabled={!loaded || saving}
+                onCheckedChange={toggleSandboxExec}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="sandbox-image" className="text-sm font-normal text-muted-foreground">
+                {t("sandboxExec.imageLabel")}
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  id="sandbox-image"
+                  value={sandboxImageInput}
+                  onChange={(e) => setSandboxImageInput(e.target.value)}
+                  placeholder={t("sandboxExec.imagePlaceholder")}
+                  disabled={!loaded}
+                />
+                <Button onClick={saveSandboxImage} disabled={!loaded || savingSandboxImage}>
+                  {t("sandboxExec.imageSave")}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">{t("sandboxExec.imageHint")}</p>
+            </div>
           </CardContent>
         </Card>
 
