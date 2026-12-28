@@ -72,11 +72,24 @@ func TestCloneHostAndBlockedIP(t *testing.T) {
 			t.Errorf("cloneHost(%q)=%q, want %q", u, got, want)
 		}
 	}
-	blocked := []string{"169.254.169.254", "169.254.0.1", "fe80::1"}
+	blocked := []string{
+		"169.254.169.254",    // AWS/GCP/Azure metadata (link-local)
+		"169.254.0.1",        // link-local
+		"fe80::1",            // IPv6 link-local
+		"fd00:ec2::254",      // AWS IPv6 metadata
+		"100.100.100.200",    // Alibaba metadata
+		"0.0.0.0",            // unspecified
+		"::",                 // unspecified v6
+		"224.0.0.1",          // multicast
+		"64:ff9b::a9fe:a9fe", // NAT64-embedded 169.254.169.254
+	}
 	for _, s := range blocked {
 		if !isBlockedCloneIP(net.ParseIP(s)) {
 			t.Errorf("isBlockedCloneIP(%s) = false, want true", s)
 		}
+	}
+	if !isBlockedCloneIP(nil) {
+		t.Error("isBlockedCloneIP(nil) must fail closed (true)")
 	}
 	allowed := []string{"10.0.0.1", "192.168.1.10", "172.16.0.1", "8.8.8.8"}
 	for _, s := range allowed {
