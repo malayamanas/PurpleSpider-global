@@ -16,7 +16,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 |----|------------|--------|-------------|
 | P3 | Per-run sandbox + egress control | ◐ P3a proxy ☑ MERGED; P3b steps 1+2 (live wiring, opt-in, + egress-deny logging) ☑ MERGED (4 security rounds); container (step 3) deferred to its own initiative | P3a → `main` `07e17f6`; P3b → `main` `19abf19` |
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
-| P4 | "Copy for Agent" remediation hand-off | ◑ core on branch `feat/p4-copy-for-agent` (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools); pre-merge | branch `feat/p4-copy-for-agent` |
+| P4 | "Copy for Agent" remediation hand-off | ☑ MERGED (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools; 2 security rounds) | merged → `main` `60c776e` |
 | P1 | Grey-box source-code ingestion | ☐ | — |
 | P2 | Per-role test users → authZ matrix | ☐ | — |
 | P5 | Vulnerability chaining as findings | ☐ | — |
@@ -306,7 +306,7 @@ the proxy … not a hard sandbox", not "physically cannot reach".
 
 ---
 
-## P4 — "Copy for Agent" remediation hand-off — ◑ CORE DONE (branch `feat/p4-copy-for-agent`, 2026-12-28)
+## P4 — "Copy for Agent" remediation hand-off — ☑ MERGED (→ `main` `60c776e`, 2 security rounds, 2026-12-28)
 
 Turns a finding into a ready-to-use remediation hand-off for a coding agent, by
 two surfaces that share one renderer.
