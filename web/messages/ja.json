@@ -384,6 +384,8 @@
         "legendTested": "テスト済み（強調）",
         "legendUntested": "未テスト",
         "legendOutOfScope": "スコープ外",
+        "legendFindings": "発見あり",
+        "legendChain": "チェーンに含まれる",
         "hint": "フォースレイアウトです。ノードをドラッグし、ホイールで拡大・縮小できます。グレーの「⋯」は折りたたまれたノードで、クリックするとさらに展開できます。"
       },
       "sheet": {

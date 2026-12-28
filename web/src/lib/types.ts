@@ -316,6 +316,17 @@ export interface CoverageGraphData {
   edges: CoverageGraphEdge[];
 }
 
+// P7 attack-surface overlay: per-asset vuln/chain signal merged onto the coverage
+// graph. Keyed by asset id (string). Response of GET /api/tasks/{id}/attack-surface.
+export interface AssetVulnOverlay {
+  findings: number;
+  max_severity: Severity | "";
+  chain_ids?: number[];
+}
+export interface AttackSurfaceResponse {
+  assets: Record<string, AssetVulnOverlay>;
+}
+
 // 某资产在本任务探索图里关联到的意图/事实/发现（覆盖图节点抽屉用）。
 export interface CoverageAssetRef {
   id: number;
