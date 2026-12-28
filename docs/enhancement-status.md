@@ -18,7 +18,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | P0 | Finding validation & "Proven" status | ☑ core MERGED (schema + validated/proven axis + PoC emit + overclaim warn + badge); replay via existing retest engine | merged → `main` `704d064` |
 | P4 | "Copy for Agent" remediation hand-off | ☑ MERGED (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools; 2 security rounds) | merged → `main` `60c776e` |
 | P1 | Grey-box source-code ingestion | ☑ MERGED (codescan pkg + 5 worker tools + task repo field + wizard; host-side hygiene, container deferred; many security rounds) | merged → `main` `d05eae9` |
-| P2 | Per-role test users → authZ matrix | ☐ | — |
+| P2 | Per-role test users → authZ matrix | ☑ MERGED (role accounts + deterministic authz_probe tool + authz-matrix skill + wizard/i18n; 4 security rounds) | merged → `main` `94897e5` |
 | P5 | Vulnerability chaining as findings | ☐ | — |
 | P6 | Benchmark & regression harness | ☐ | — |
 | P7 | Surfacing & polish ($ cost, graph, agent-CLI) | ☐ | — |
@@ -519,6 +519,60 @@ snapshot. The proper fix is a separate password-type field, stored encrypted and
 supplied to git only at clone time, plus stripping userinfo/query from
 `repo_spec` in archive snapshots. (Clone-failure logs already redact userinfo
 AND query, via known-URL replacement with a regex fallback.)
+
+---
+
+## P2 — Per-role test users → authorization-matrix testing — ☑ MERGED (→ `main` `94897e5`, 4 security rounds, 2026-12-28)
+
+Scope decided with the user: a **deterministic `authz_probe` worker tool** plus an
+**`authz-matrix` skill**, and a **full account shape** per task (headers primary).
+
+- **Storage** — `task_role_accounts` table + `db.TaskRoleAccountInput` /
+  `TaskRoleAccount` (`{role, origin, username, email, password, notes, headers}`),
+  inserted in `CreateTaskWithOptions`, read via `ListTaskRoleAccounts`. Mirrors the
+  `task_intercept_rules` per-task precedent. Passwords are secrets at rest
+  (consistent with the platform's existing MCP/credential storage).
+- **`authz_probe` tool** (`server/authz_probe.go`, bound to the worker, seeded like
+  the other host tools) — given `url` (+ optional non-auth `headers`), sends the
+  request **as each configured role and unauthenticated**, routed through the task's
+  egress proxy, and returns a per-role `{status, length, snippet}` table (+ a
+  `skipped` list) for the agent to diff. The skill interprets elevation.
+- **`authz-matrix` skill** (`skills/authz-matrix/SKILL.md`) — enumerate endpoints,
+  probe across roles, judge vertical/horizontal elevation by **body not just
+  status**, confirm, and `report_finding` with the offending-vs-intended rows + a
+  reproducible PoC. Boundaries: scope-only, configured accounts only, prefer reads.
+- **Wizard** — `RoleAccountsEditor` multi-row field in task-create + `role_accounts`
+  on the createTask API + `create.roleAccounts*` / `roleAccounts.*` i18n in 5 locales.
+
+**Security hardening (4 review rounds, all addressed on merit):**
+- *Credential exfiltration (HIGH):* a role's headers (session cookie / token) were
+  attached to any URL the agent named. Fixed by binding credentials to a per-account
+  **origin** — `sameOrigin` normalises both sides to (scheme, lowercase host,
+  effective port 443/80) and requires all three equal; a bare host defaults to
+  https:443; an empty origin never matches. Non-matching accounts are skipped, never
+  sent credentials.
+- *Fail-open scope / SSRF (HIGH):* `taskEgressProxy` fell back to the recording proxy
+  when egress scope enforcement was on but no scope proxy existed → now fail-closed to
+  `deadEgressProxyURL`.
+- *State-changing probes + no review gate (HIGH):* restricted to **read methods**
+  (GET/HEAD/OPTIONS) and registered `authz_probe` in intercept `defaultEnabledTools`.
+- *Method-override smuggling (MEDIUM×3):* agent extra-headers **allowlisted**
+  (Accept/Accept-Language/Accept-Encoding/Content-Type); operator role headers
+  denylisted against override headers with name normalisation (`_`→`-`); request body
+  refused; query parsed strictly (`url.ParseQuery`, fail-closed) with normalised-key
+  override denylist, control-char rejection, and NUL-truncation.
+
+**Tests:** `sameOrigin` port/scheme matrix (incl. exfil target, schemeless target),
+safe-method gate, extra-header allowlist, role-header override denylist (normalised),
+query-param normalisation + NUL/control cases, probe HTTP/header/redirect logic, and a
+PG-gated role-account DB round-trip (incl. origin + empty-headers). `go build ./...`=0,
+`go vet`=0; `db` + `server` suites green on freshly-reset Postgres.
+
+**Follow-ups (documented, not blocking):** (1) a one-time migration to append
+`authz_probe` to an already-customised `intercept_enabled_tools` setting (fresh
+installs get it via the default); (2) state-changing authz probes via the
+approval/action-review flow; (3) an operator-driven refresh path for an expired role
+session (the agent cannot inject a fresh cookie — extra headers are non-auth).
 
 ---
 
