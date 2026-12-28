@@ -110,6 +110,16 @@ func networkCreateArgs(name string) []string {
 	}
 }
 
+// egressNetworkName is the per-task network the sidecar uses to reach the proxy.
+func egressNetworkName(name string) string { return name + "-egress" }
+
+// egressNetworkCreateArgs builds a per-task bridge (with NAT) that ONLY the task's
+// egress sidecar joins — never the shared default bridge, so no other container
+// can reach the sidecar's forwarder port and use it as an open relay.
+func egressNetworkCreateArgs(name string) []string {
+	return []string{"network", "create", "--driver", "bridge", egressNetworkName(name)}
+}
+
 // runArgs builds the `docker run` args for the task container. It is pure so the
 // construction (mounts, network, proxy env, no-new-privileges, keep-alive) can be
 // asserted without invoking docker.
@@ -216,13 +226,23 @@ func startForwarder(ctx context.Context, o Options, taskNet, fwdName string) err
 		image = defaultForwarderImage
 	}
 	target := o.ProxyTarget
-	// alpine/socat's entrypoint is socat; args are its address pair.
+	// The sidecar joins the per-task egress network (NAT, reaches the proxy), never
+	// the shared default bridge — so no unrelated container can use it as a relay.
+	if out, err := runDocker(ctx, egressNetworkCreateArgs(taskNet)...); err != nil {
+		return fmt.Errorf("sandbox: create egress network: %w: %s", err, out)
+	}
+	// alpine/socat's entrypoint is socat; args are its address pair. Hardened:
+	// non-root, read-only rootfs, caps dropped. (Operators should pin
+	// ForwarderImage by digest; a hardcoded default digest is arch-brittle.)
 	runArgs := []string{
 		"run", "-d",
 		"--name", fwdName,
+		"--network", egressNetworkName(taskNet),
 		"--add-host", "host.docker.internal:host-gateway", // reach the host proxy in dev
 		"--security-opt", "no-new-privileges",
 		"--cap-drop", "ALL",
+		"--read-only",
+		"--user", "65534:65534", // nobody; socat on port >1024 needs no privilege
 		"--pids-limit", "64",
 		image,
 		fmt.Sprintf("TCP-LISTEN:%d,fork,reuseaddr", forwarderListenPort),
@@ -381,13 +401,35 @@ func (s *Sandbox) Close(ctx context.Context) {
 	s.ContainerID = ""
 }
 
-// removeSandbox force-removes the task container, its egress sidecar and the
-// network, ignoring errors (they are absent on a clean slate). The network can
-// only be removed once both containers are gone.
+// removeSandbox force-removes the task container, its egress sidecar and both
+// networks, ignoring absent-resource errors. Cleanup runs on a context detached
+// from the caller's cancellation (with its own timeout) so a cancelled/expired
+// Start or Close still tears everything down rather than leaking a live egress
+// path. The networks can only be removed once their containers are gone.
 func removeSandbox(ctx context.Context, name string) {
-	_, _ = runDocker(ctx, "rm", "-f", name)
-	_, _ = runDocker(ctx, "rm", "-f", name+"-fwd")
-	_, _ = runDocker(ctx, "network", "rm", name)
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dockerCmdTimeout)
+	defer cancel()
+	_, _ = runDocker(cctx, "rm", "-f", name)
+	_, _ = runDocker(cctx, "rm", "-f", name+"-fwd")
+	_, _ = runDocker(cctx, "network", "rm", name)
+	_, _ = runDocker(cctx, "network", "rm", egressNetworkName(name))
+}
+
+// ReapOrphans removes any ps-sbx-* containers and networks left by a prior crash
+// or restart. Call it once at server startup. Best-effort; errors are ignored.
+func ReapOrphans(ctx context.Context) {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dockerCmdTimeout)
+	defer cancel()
+	if out, err := runDocker(cctx, "ps", "-aq", "--filter", "name=^ps-sbx-"); err == nil {
+		for _, id := range strings.Fields(out) {
+			_, _ = runDocker(cctx, "rm", "-f", id)
+		}
+	}
+	if out, err := runDocker(cctx, "network", "ls", "--filter", "name=^ps-sbx-", "--format", "{{.Name}}"); err == nil {
+		for _, n := range strings.Fields(out) {
+			_, _ = runDocker(cctx, "network", "rm", n)
+		}
+	}
 }
 
 // runDocker runs a docker control command with a bounded timeout.
