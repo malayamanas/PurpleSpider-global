@@ -111,11 +111,16 @@ func compileIgnore(raw string) (ignoreRule, bool) {
 
 	// re also covers everything beneath a matched directory; selfRe is the bare
 	// name only, so Match can tell "the dir itself" from "something under it".
-	re, err := regexp.Compile(body.String() + "(?:/.*)?$")
+	// Matching is case-insensitive: on a case-insensitive filesystem (macOS,
+	// Windows) a case-sensitive rule would otherwise be bypassed by requesting a
+	// different case of an ignored name (SECRET.TXT vs secret.txt). Ignoring a bit
+	// too much is the safe failure for a read-exclusion rule.
+	bodyStr := "(?i)" + body.String()
+	re, err := regexp.Compile(bodyStr + "(?:/.*)?$")
 	if err != nil {
 		return ignoreRule{}, false
 	}
-	selfRe, err := regexp.Compile(body.String() + "$")
+	selfRe, err := regexp.Compile(bodyStr + "$")
 	if err != nil {
 		return ignoreRule{}, false
 	}

@@ -79,32 +79,47 @@ func Open(path string) (*Repo, error) {
 		return nil, fmt.Errorf("codescan: %s is not a directory", path)
 	}
 	r := &Repo{Root: root}
-	r.ignore = r.loadIgnore()
+	ig, err := r.loadIgnore()
+	if err != nil {
+		return nil, err
+	}
+	r.ignore = ig
 	return r, nil
 }
 
-// loadIgnore reads the root-level ignore files. A missing file is not an error.
-// .git is always pruned by the walker regardless of these.
-func (r *Repo) loadIgnore() *ignoreMatcher {
+// loadIgnore reads the root-level ignore files. A missing file is not an error,
+// but an ignore file that EXISTS yet cannot be read as a regular file is fatal:
+// silently skipping it would fail open, reading files the operator meant to
+// exclude. .git is always pruned by the walker regardless of these.
+func (r *Repo) loadIgnore() (*ignoreMatcher, error) {
 	var lines []string
 	for _, name := range []string{".gitignore", ".purplespiderignore"} {
 		p := filepath.Join(r.Root, name)
 		fi, err := os.Lstat(p)
-		if err != nil || !fi.Mode().IsRegular() { // skip a symlinked/irregular ignore file
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("codescan: stat %s: %w", name, err)
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("codescan: %s is not a regular file (refusing to fail open)", name)
 		}
 		f, err := os.Open(p)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("codescan: open %s: %w", name, err)
 		}
-		b, _ := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+		b, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("codescan: read %s: %w", name, err)
+		}
 		if len(b) > maxFileSize {
 			b = b[:maxFileSize]
 		}
 		lines = append(lines, strings.Split(string(b), "\n")...)
 	}
-	return newIgnoreMatcher(lines)
+	return newIgnoreMatcher(lines), nil
 }
 
 // resolve maps a repo-relative path to an absolute path inside the root, refusing
@@ -132,6 +147,14 @@ func (r *Repo) resolve(rel string) (string, error) {
 		return "", err
 	}
 	if !within(r.Root, resolved) {
+		return "", ErrEscapes
+	}
+	// Refuse any path that traversed a symlink component: because the root is
+	// canonicalised at Open, an escape-free, symlink-free path satisfies
+	// resolved == abs. If they differ, a symlinked directory (or file) was in the
+	// path — which could redirect to .git or an ignored tree after the lexical
+	// checks — so reject it rather than read the real target.
+	if resolved != abs {
 		return "", ErrEscapes
 	}
 	return abs, nil

@@ -42,6 +42,18 @@ func TestIgnoreMatcher(t *testing.T) {
 	}
 }
 
+// Matching is case-insensitive so a case-insensitive filesystem cannot be used to
+// bypass an exclusion by requesting a different case.
+func TestIgnoreCaseInsensitive(t *testing.T) {
+	m := newIgnoreMatcher([]string{"secret.txt", "Vendor/"})
+	if !m.Match("SECRET.TXT", false) {
+		t.Error("SECRET.TXT should match secret.txt rule")
+	}
+	if !m.Match("vendor/lib.go", false) {
+		t.Error("vendor/lib.go should match Vendor/ rule case-insensitively")
+	}
+}
+
 func TestIgnoreNilAndEmpty(t *testing.T) {
 	var m *ignoreMatcher
 	if m.Match("anything", false) {

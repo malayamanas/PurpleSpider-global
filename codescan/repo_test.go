@@ -207,6 +207,40 @@ func TestReadFileRejectsGitDirAndSymlink(t *testing.T) {
 	}
 }
 
+// An in-root symlinked directory that redirects to .git or an ignored tree must
+// not let a read slip past the lexical .git/ignore checks.
+func TestReadFileRejectsSymlinkedDirRedirect(t *testing.T) {
+	r, err := Open(buildRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(filepath.Join(r.Root, ".git"), 0o755)
+	_ = os.WriteFile(filepath.Join(r.Root, ".git", "config"), []byte("secret remote"), 0o644)
+	if err := os.Symlink(filepath.Join(r.Root, ".git"), filepath.Join(r.Root, "sneaky")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := r.ReadFile("sneaky/config", 0, 0); err == nil {
+		t.Error("read via symlinked dir to .git must be refused")
+	}
+	// Symlink to an ignored directory must likewise be refused.
+	_ = os.Symlink(filepath.Join(r.Root, "vendor"), filepath.Join(r.Root, "vlink"))
+	if _, err := r.ReadFile("vlink/lib.go", 0, 0); err == nil {
+		t.Error("read via symlinked dir to an ignored tree must be refused")
+	}
+}
+
+func TestOpenFailsClosedOnBadIgnoreFile(t *testing.T) {
+	root := t.TempDir()
+	// A .gitignore that is a directory (not a regular file) must make Open fail,
+	// rather than silently proceeding with no rules (fail-open).
+	if err := os.MkdirAll(filepath.Join(root, ".gitignore"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(root); err == nil {
+		t.Error("Open must fail when an ignore file exists but is not a regular file")
+	}
+}
+
 func TestReadFileHonoursAncestorIgnore(t *testing.T) {
 	r, err := Open(buildRepo(t))
 	if err != nil {
