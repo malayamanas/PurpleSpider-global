@@ -384,6 +384,8 @@
         "legendTested": "已测（高亮）",
         "legendUntested": "未测",
         "legendOutOfScope": "范围外",
+        "legendFindings": "有发现",
+        "legendChain": "属于链",
         "hint": "力导向布局，可拖拽节点、滚轮缩放；灰色「⋯」是折叠节点，点开可展开更多。"
       },
       "sheet": {

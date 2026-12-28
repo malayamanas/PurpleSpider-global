@@ -384,6 +384,8 @@
         "legendTested": "Tested (highlighted)",
         "legendUntested": "Untested",
         "legendOutOfScope": "Out of scope",
+        "legendFindings": "Has findings",
+        "legendChain": "In a chain",
         "hint": "Force-directed layout. Drag nodes and scroll to zoom. Gray “⋯” marks collapsed nodes; click to expand further."
       },
       "sheet": {

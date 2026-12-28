@@ -845,6 +845,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/task-archives/delete/batch", s.deleteTaskArchivesBatch)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.taskCoverage)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
+	mux.HandleFunc("GET /api/tasks/{id}/attack-surface", s.taskAttackSurface) // P7 vuln/chain overlay
 	mux.HandleFunc("GET /api/tasks/{id}/asset-refs", s.taskAssetRefs)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
@@ -1947,6 +1948,34 @@ func (s *Server) taskCoverageGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, g)
+}
+
+// taskAttackSurface returns the P7 vuln/chain overlay for the coverage graph: a map
+// of asset id → {findings, max_severity, chain_ids}. The frontend merges it onto the
+// coverage-graph nodes to colour where findings landed and mark chain members.
+func (s *Server) taskAttackSurface(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	as := s.m.Assets()
+	if as == nil {
+		writeErr(w, 503, errAssetStoreDisabled)
+		return
+	}
+	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
+	overlay, err := as.AttackSurfaceOverlay(taskID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	// JSON object keyed by asset id (as string).
+	out := make(map[string]*db.AssetVulnOverlay, len(overlay))
+	for id, ov := range overlay {
+		out[strconv.FormatInt(id, 10)] = ov
+	}
+	writeJSON(w, 200, map[string]any{"assets": out})
 }
 
 // taskAssetRefs returns the intents / facts / findings in this task anchored to a

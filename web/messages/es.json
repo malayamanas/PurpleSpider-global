@@ -384,6 +384,8 @@
         "legendTested": "Probado (resaltado)",
         "legendUntested": "Sin probar",
         "legendOutOfScope": "Fuera del alcance",
+        "legendFindings": "Con hallazgos",
+        "legendChain": "En una cadena",
         "hint": "Diseño dirigido por fuerzas. Arrastre los nodos y use la rueda para hacer zoom. El «⋯» gris indica nodos plegados; haga clic para expandirlos."
       },
       "sheet": {

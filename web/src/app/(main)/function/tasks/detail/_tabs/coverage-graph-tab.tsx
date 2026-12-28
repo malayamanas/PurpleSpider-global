@@ -12,7 +12,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
-import type { CoverageAssetRef, CoverageAssetRefs, CoverageGraphEdge, CoverageGraphNode } from "@/lib/types";
+import type {
+  AssetVulnOverlay,
+  CoverageAssetRef,
+  CoverageAssetRefs,
+  CoverageGraphEdge,
+  CoverageGraphNode,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // 每个父节点下、同一类型的子节点默认展示的数量；超出折叠，"展示更多"每次再拉这么多。
@@ -174,7 +180,20 @@ type G6NodeDatum = {
   inScope: boolean;
   lbl: string;
   size: number;
+  // P7 overlay: findings anchored here, their max severity, chain membership.
+  findings: number;
+  sev: string;
+  chain: boolean;
 };
+
+// severity → stroke colour for the attack-surface overlay (P7).
+const SEV_COLOR: Record<string, string> = {
+  critical: "#dc2626",
+  high: "#ea580c",
+  medium: "#d97706",
+  low: "#ca8a04",
+};
+const CHAIN_COLOR = "#9333ea"; // chain members get a distinct purple ring
 
 function trunc(s: string, n = 26): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
@@ -203,6 +222,7 @@ function graphLabel(n: CoverageGraphNode): string {
 
 function toG6Nodes(
   renderNodes: RenderNode[],
+  overlay: Record<string, AssetVulnOverlay>,
   kindLabel: (k: Kind) => string,
   moreLabel: (count: number, k: Kind) => string,
 ): G6NodeDatum[] {
@@ -216,8 +236,12 @@ function toG6Nodes(
         inScope: false,
         lbl: moreLabel(rn.hidden.length, rn.kind),
         size: 24,
+        findings: 0,
+        sev: "",
+        chain: false,
       };
     }
+    const ov = rn.node.asset_id ? overlay[String(rn.node.asset_id)] : undefined;
     return {
       id: rn.key,
       kind: rn.kind,
@@ -226,6 +250,9 @@ function toG6Nodes(
       inScope: rn.node.in_scope,
       lbl: trunc(graphLabel(rn.node) || kindLabel(rn.kind)),
       size: kindMeta[rn.kind].size,
+      findings: ov?.findings ?? 0,
+      sev: ov?.max_severity ?? "",
+      chain: !!ov?.chain_ids?.length,
     };
   });
 }
@@ -242,9 +269,21 @@ function nodeFill(d: G6NodeDatum): string {
   return "#94a3b8";
 }
 function nodeStroke(d: G6NodeDatum): string {
+  // P7 overlay takes visual priority: chain members ring purple; otherwise a node
+  // with findings rings in its max-severity colour. Else the tested/scope default.
+  if (!d.fold) {
+    if (d.chain) return CHAIN_COLOR;
+    if (d.findings > 0) return SEV_COLOR[d.sev] ?? "#dc2626";
+  }
   if (d.fold || !d.inScope) return "#94a3b8";
   if (d.tested) return "#0f766e";
   return "#64748b";
+}
+// vuln/chain nodes get a thicker ring so the overlay reads at a glance.
+function nodeLineWidth(d: G6NodeDatum): number {
+  if (d.fold || !d.inScope) return 1;
+  if (d.chain || d.findings > 0) return 3;
+  return 1.5;
 }
 
 // ---------------------------------------------------------------------------
@@ -465,6 +504,8 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     edges: CoverageGraphEdge[];
   } | null>(null);
   const [expanded, setExpanded] = React.useState<Map<string, number>>(new Map());
+  // P7 attack-surface overlay: asset id (string) → vuln/chain signal.
+  const [overlay, setOverlay] = React.useState<Record<string, AssetVulnOverlay>>({});
   const [selectedAsset, setSelectedAsset] = React.useState<CoverageGraphNode | null>(null);
   const [selectedFoldId, setSelectedFoldId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -487,13 +528,15 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
 
   const fetchGraph = React.useCallback(() => {
     setLoading(true);
-    api
-      .taskCoverageGraph(taskId)
-      .then((g) => {
+    // Fetch the graph and the P7 overlay together; the overlay is best-effort (a
+    // failure leaves the graph un-annotated rather than blank).
+    Promise.all([api.taskCoverageGraph(taskId), api.taskAttackSurface(taskId).catch(() => ({ assets: {} }))])
+      .then(([g, surface]) => {
         // 资产覆盖度功能关闭(B1)：仍出图(范围内资产/company 关联依旧可见)，但抹平
         // tested 状态——不显示测试进度、不做已测高亮。
         const nodes = coverageEnabled ? (g.nodes ?? []) : (g.nodes ?? []).map((n) => ({ ...n, tested: false }));
         setData({ nodes, edges: g.edges ?? [] });
+        setOverlay(surface.assets ?? {});
       })
       .catch(() => {
         /* 保留上一次数据 */
@@ -517,15 +560,19 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
   const sig = React.useMemo(
     () =>
       `${renderNodes
-        .map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`)
+        .map((n) => {
+          const ov = !n.fold && n.node.asset_id ? overlay[String(n.node.asset_id)] : undefined;
+          const v = ov ? `${ov.findings}${ov.max_severity}${ov.chain_ids?.length ? "c" : ""}` : "";
+          return `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}:${v}`;
+        })
         .sort()
         .join(",")}|${renderEdges.length}`,
-    [renderNodes, renderEdges],
+    [renderNodes, renderEdges, overlay],
   );
 
   // 维护 gDataRef + renderMapRef（供事件与图数据应用读取）。
   gDataRef.current = {
-    nodes: toG6Nodes(renderNodes, kindLabel, moreLabel),
+    nodes: toG6Nodes(renderNodes, overlay, kindLabel, moreLabel),
     edges: renderEdges.map((e) => ({ source: e.src, target: e.dst })),
   };
   const rmap = new Map<string, RenderNode>();
@@ -561,7 +608,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
             size: (d: unknown) => nd(d).size,
             fill: (d: unknown) => nodeFill(nd(d)),
             stroke: (d: unknown) => nodeStroke(nd(d)),
-            lineWidth: (d: unknown) => (nd(d).fold || !nd(d).inScope ? 1 : 1.5),
+            lineWidth: (d: unknown) => nodeLineWidth(nd(d)),
             lineDash: (d: unknown) => (nd(d).fold || !nd(d).inScope ? [3, 3] : [0]),
             iconSrc: (d: unknown) => (nd(d).fold ? FOLD_ICON : KIND_ICON[nd(d).kind]),
             iconWidth: (d: unknown) => Math.max(12, nd(d).size * 0.55),
@@ -701,6 +748,15 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
           <span className="inline-flex items-center gap-1.5">
             <span className="size-3 rounded-full border border-dashed border-neutral-400 bg-neutral-200" />{" "}
             {t("graph.legendOutOfScope")}
+          </span>
+          {/* P7 attack-surface overlay legend */}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-3 rounded-full border-2 bg-transparent" style={{ borderColor: SEV_COLOR.high }} />{" "}
+            {t("graph.legendFindings")}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-3 rounded-full border-2 bg-transparent" style={{ borderColor: CHAIN_COLOR }} />{" "}
+            {t("graph.legendChain")}
           </span>
         </div>
         <p className="text-muted-foreground/80 border-border/60 border-t pt-2 leading-relaxed">{t("graph.hint")}</p>
