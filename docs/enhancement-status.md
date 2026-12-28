@@ -19,7 +19,7 @@ Legend: ☐ not started · ◐ in progress · ☑ done (evidence recorded)
 | P4 | "Copy for Agent" remediation hand-off | ☑ MERGED (prompt renderer + HTTP endpoint + UI action + inbound MCP server w/ 2 tools; 2 security rounds) | merged → `main` `60c776e` |
 | P1 | Grey-box source-code ingestion | ☑ MERGED (codescan pkg + 5 worker tools + task repo field + wizard; host-side hygiene, container deferred; many security rounds) | merged → `main` `d05eae9` |
 | P2 | Per-role test users → authZ matrix | ☑ MERGED (role accounts + deterministic authz_probe tool + authz-matrix skill + wizard/i18n; 4 security rounds) | merged → `main` `94897e5` |
-| P5 | Vulnerability chaining as findings | ☐ | — |
+| P5 | Vulnerability chaining as findings | ☑ MERGED (kind=chain findings + members; report_chain tool + skill; operator builder API + interactive UI; several security rounds) | merged → `main` `6123310` |
 | P6 | Benchmark & regression harness | ☐ | — |
 | P7 | Surfacing & polish ($ cost, graph, agent-CLI) | ☐ | — |
 
@@ -519,6 +519,47 @@ snapshot. The proper fix is a separate password-type field, stored encrypted and
 supplied to git only at clone time, plus stripping userinfo/query from
 `repo_spec` in archive snapshots. (Clone-failure logs already redact userinfo
 AND query, via known-URL replacement with a regex fallback.)
+
+---
+
+## P5 — Vulnerability chaining as first-class findings — ☑ MERGED (→ `main` `6123310`, several security rounds, 2026-12-28)
+
+Scope decided with the user: **both** an agent tool and an operator builder, with a
+**full interactive builder**. A chain is a first-class finding (`findings.kind =
+'chain'`) with its own combined severity / summary / end-to-end PoC, linked to
+ordered member findings — so it reuses triage, P0 validation/**proven** (replay),
+export and traffic.
+
+- **Data model** — `findings.kind` ('single'|'chain', idempotent ALTER) +
+  `finding_chain_members(chain_finding_id, member_finding_id, position, note)`
+  (cascade both FKs). `db/finding_chains.go`: `recordChainTx` (reuses
+  `RecordFindingTx`, marks kind, links members), `ExplorationStore.RecordChain`,
+  `DB.CreateOperatorChain` (infers the shared task from members), `SetChainMembers`,
+  `ListChainMembers`, `ChainParentsOf`, `RollupChainSeverity`. Validates ≥2 members,
+  no duplicates/self/nesting, all members in the chain's task.
+- **Agent** — `report_chain` tool (worker/main/planner) + `vuln-chaining` skill
+  (compose confirmed findings, order + hand-offs, combined severity, prove via replay).
+- **Server** — `FindingDTO.kind` + detail-only `chain_members`/`chain_of`;
+  `POST /api/exploration/findings/chain` + `PUT …/{id}/chain-members`.
+- **Frontend** — `ChainBuilder` dialog (task-scoped: pick + reorder members, note
+  each, severity auto-rolled-up, name/summary/PoC); finding detail shows the chain
+  badge, ordered members (linked, with per-member severity/validation) and
+  "part of chain" refs, with "Chain with…" / "Edit members" entry points; chain
+  badge on list rows; `chains.*` i18n in 5 locales.
+
+**Security hardening (addressed on merit):**
+- Archive integrity: `finding_chain_members` added to task-archive snapshot +
+  `restoreChainMembersTx` (task-ownership-validated restore, mirroring
+  `restoreFindingTrafficTx`); `findings.kind` backfilled 'single' for legacy archives.
+- Fail-closed membership: a chain must belong to a task and every member must belong
+  to that same task (removed a `taskID<=0` skip).
+- Stale trust: editing a chain's members demotes a `proven` chain back to
+  validated/unverified and clears `validated_at` + `replay_evidence`.
+
+**Tests:** severity roll-up, chain round-trip (kind/validation/order/parent/reorder +
+proven-demotion), rejection cases, legacy-archive kind backfill, chain archive
+round-trip, operator member parsing. `go build ./...`=0, `go vet`=0; `db` + `server`
+suites green on freshly-reset Postgres; tsc + biome clean, next build compiles.
 
 ---
 
