@@ -76,13 +76,23 @@ func TestChainRoundTrip(t *testing.T) {
 		t.Fatalf("ChainParentsOf: %v / %+v", err, parents)
 	}
 
-	// reorder via SetChainMembers
+	// Mark the chain proven, then editing membership must demote it (stale trust).
+	if _, err := d.MarkFindingProven(ctx, chain.FindingID, "replayed end-to-end"); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.SetChainMembers(ctx, chain.FindingID, []ChainMemberInput{{FindingID: m2.FindingID}, {FindingID: m1.FindingID}}); err != nil {
 		t.Fatal(err)
 	}
 	members, _ = d.ListChainMembers(chain.FindingID)
 	if len(members) != 2 || members[0].FindingID != m2.FindingID {
 		t.Errorf("reorder failed: %+v", members)
+	}
+	after, _ := d.GetFinding(chain.FindingID)
+	if after.Validation != ValidationValidated { // had a PoC, so demotes to validated not unverified
+		t.Errorf("editing a proven chain should demote it to validated, got %q", after.Validation)
+	}
+	if after.ValidatedAt != nil || after.ReplayEvidence != "" {
+		t.Errorf("stale proven evidence not cleared: validatedAt=%v replay=%q", after.ValidatedAt, after.ReplayEvidence)
 	}
 }
 

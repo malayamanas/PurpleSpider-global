@@ -108,7 +108,11 @@ func recordChainTx(ctx context.Context, tx *sql.Tx, in RecordChainInput) (*Recor
 }
 
 // setChainMembersTx replaces the chain's members, validating each against taskID.
+// Fails closed: a chain must belong to a task, and every member must belong to it.
 func setChainMembersTx(tx *sql.Tx, chainID, taskID int64, members []ChainMemberInput) error {
+	if taskID <= 0 {
+		return errors.New("a chain must belong to a task")
+	}
 	if _, err := tx.Exec(`DELETE FROM finding_chain_members WHERE chain_finding_id=$1`, chainID); err != nil {
 		return err
 	}
@@ -135,7 +139,7 @@ func setChainMembersTx(tx *sql.Tx, chainID, taskID int64, members []ChainMemberI
 		if memberKind == FindingKindChain {
 			return fmt.Errorf("member finding %d is itself a chain; chains cannot nest", m.FindingID)
 		}
-		if taskID > 0 && (!memberTask.Valid || memberTask.Int64 != taskID) {
+		if !memberTask.Valid || memberTask.Int64 != taskID {
 			return fmt.Errorf("member finding %d belongs to a different task", m.FindingID)
 		}
 		if _, err := tx.Exec(`INSERT INTO finding_chain_members(chain_finding_id, member_finding_id, position, note)
@@ -217,7 +221,20 @@ func (d *DB) SetChainMembers(ctx context.Context, chainID int64, members []Chain
 		if kind != FindingKindChain {
 			return fmt.Errorf("finding %d is not a chain", chainID)
 		}
-		return setChainMembersTx(tx, chainID, taskID.Int64, members)
+		if !taskID.Valid {
+			return fmt.Errorf("chain finding %d is not attached to a task", chainID)
+		}
+		if err := setChainMembersTx(tx, chainID, taskID.Int64, members); err != nil {
+			return err
+		}
+		// Editing the member set/order changes what the chain claims, so a prior
+		// 'proven' no longer holds: demote to validated (if a PoC remains) or
+		// unverified, and clear the replay evidence + validated_at.
+		_, err := tx.Exec(`UPDATE findings
+SET validation = CASE WHEN poc <> '' THEN 'validated' ELSE 'unverified' END,
+    validated_at = NULL, replay_evidence = ''
+WHERE id=$1`, chainID)
+		return err
 	})
 }
 
