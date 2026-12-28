@@ -54,6 +54,18 @@ func TestIgnoreCaseInsensitive(t *testing.T) {
 	}
 }
 
+// A case-sensitive negation must not case-fold to re-include a differently-cased
+// excluded file (that would widen access, the unsafe direction).
+func TestIgnoreNegationIsCaseSensitive(t *testing.T) {
+	m := newIgnoreMatcher([]string{"secret*", "!SECRET.md"})
+	if !m.Match("secret.md", false) {
+		t.Error("secret.md must stay ignored: the !SECRET.md negation is a different case")
+	}
+	if m.Match("SECRET.md", false) {
+		t.Error("SECRET.md should be un-ignored by its exact-case negation")
+	}
+}
+
 func TestIgnoreNilAndEmpty(t *testing.T) {
 	var m *ignoreMatcher
 	if m.Match("anything", false) {

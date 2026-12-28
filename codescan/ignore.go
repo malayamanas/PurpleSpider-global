@@ -111,11 +111,24 @@ func compileIgnore(raw string) (ignoreRule, bool) {
 
 	// re also covers everything beneath a matched directory; selfRe is the bare
 	// name only, so Match can tell "the dir itself" from "something under it".
-	// Matching is case-insensitive: on a case-insensitive filesystem (macOS,
-	// Windows) a case-sensitive rule would otherwise be bypassed by requesting a
-	// different case of an ignored name (SECRET.TXT vs secret.txt). Ignoring a bit
-	// too much is the safe failure for a read-exclusion rule.
-	bodyStr := "(?i)" + body.String()
+	// Exclusion rules match case-insensitively: on a case-insensitive filesystem
+	// (macOS, Windows) a case-sensitive rule would otherwise be bypassed by asking
+	// for a different case of an ignored name (SECRET.TXT vs secret.txt). Ignoring
+	// a bit too much is the safe failure. NEGATION rules stay case-sensitive, so a
+	// "!Name" re-inclusion cannot case-fold to un-ignore a different-cased excluded
+	// file (which would WIDEN access — the unsafe direction).
+	//
+	// Known limitation: this ASCII case-fold does not cover Unicode normalization
+	// (NFC/NFD) or full case folding, so an exotic-Unicode filename could still
+	// slip a rule. The ignore matcher is a defense-in-depth exclusion layer, not
+	// the confinement boundary (that is resolve(): resolved==abs, .git refusal,
+	// symlink refusal), which does not depend on it. Use .purplespiderignore with
+	// the on-disk spelling for such names.
+	prefix := "(?i)"
+	if rule.negate {
+		prefix = ""
+	}
+	bodyStr := prefix + body.String()
 	re, err := regexp.Compile(bodyStr + "(?:/.*)?$")
 	if err != nil {
 		return ignoreRule{}, false
