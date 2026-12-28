@@ -131,10 +131,45 @@ func cloneHost(raw string) string {
 	return ""
 }
 
-// isBlockedCloneIP reports whether ip is a link-local address (IPv4 169.254.0.0/16
-// — which includes the 169.254.169.254 cloud-metadata endpoint — or IPv6 fe80::/10).
+// cloudMetadataIPs are well-known instance-metadata endpoints that are never a
+// legitimate clone target (link-local 169.254.169.254 is already covered below;
+// these add the non-link-local ones used by some clouds).
+var cloudMetadataIPs = []net.IP{
+	net.ParseIP("169.254.169.254"), // AWS/GCP/Azure IPv4
+	net.ParseIP("fd00:ec2::254"),   // AWS IPv6
+	net.ParseIP("100.100.100.200"), // Alibaba Cloud
+}
+
+// nat64Prefix is the well-known NAT64 prefix; such an address embeds an IPv4 in
+// its low 32 bits, which must be checked too.
+var nat64Prefix = func() *net.IPNet { _, n, _ := net.ParseCIDR("64:ff9b::/96"); return n }()
+
+// isBlockedCloneIP reports whether ip must not be a clone target. It blocks
+// link-local (incl. 169.254.169.254 metadata and fe80::/10), the named
+// non-link-local cloud-metadata endpoints, the unspecified and multicast
+// addresses, a nil (unparseable) ip, and NAT64-embedded forms of any of these.
+// RFC1918 private ranges are intentionally allowed — internal git servers are
+// legitimate grey-box targets. This denylist is a best-effort pre-flight check:
+// it cannot defeat DNS rebinding or a redirect to a fresh host, which only
+// connect-time enforcement in the egress proxy (P3b step 3) can.
 func isBlockedCloneIP(ip net.IP) bool {
-	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+	if ip == nil {
+		return true // fail closed on an unparseable address
+	}
+	if nat64Prefix != nil && nat64Prefix.Contains(ip) {
+		if v4 := net.IPv4(ip[12], ip[13], ip[14], ip[15]); v4 != nil {
+			return isBlockedCloneIP(v4)
+		}
+	}
+	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	for _, m := range cloudMetadataIPs {
+		if m != nil && ip.Equal(m) {
+			return true
+		}
+	}
+	return false
 }
 
 // Clone shallow-clones a validated git URL into dstDir (which must not already
@@ -162,19 +197,23 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 		return nil, fmt.Errorf("codescan: clone destination already exists: %s", dstDir)
 	}
 
-	// Best-effort SSRF guard: refuse a host that resolves to a link-local address
-	// (169.254.0.0/16, fe80::/10) — this covers the cloud metadata endpoint
-	// (169.254.169.254) without blocking RFC1918 private ranges, since grey-box
-	// review legitimately targets internal git servers. This is NOT airtight
-	// (DNS rebinding can resolve differently for git's own connect); true
-	// containment is the per-task egress proxy (P3b step 3). Resolution failure is
-	// not fatal here — git will fail to connect anyway.
-	if host := cloneHost(rawURL); host != "" {
-		if ips, lerr := net.LookupIP(host); lerr == nil {
-			for _, ip := range ips {
-				if isBlockedCloneIP(ip) {
-					return nil, fmt.Errorf("codescan: refusing to clone from link-local address %s", ip)
-				}
+	// Best-effort SSRF guard: refuse a host that resolves to a blocked address
+	// (link-local incl. metadata, named cloud-metadata endpoints, unspecified,
+	// multicast, NAT64-embedded forms) — see isBlockedCloneIP — without blocking
+	// RFC1918 private ranges, since grey-box review legitimately targets internal
+	// git servers. Redirects are disabled below so a vetted host can't bounce to an
+	// unvetted one. This is NOT airtight (DNS rebinding can resolve differently for
+	// git's own connect); true containment is connect-time enforcement in the
+	// per-task egress proxy (P3b step 3). Resolution failure is not fatal — git
+	// will fail to connect anyway — but an empty host is rejected.
+	host := cloneHost(rawURL)
+	if host == "" {
+		return nil, ErrBadCloneURL // fail closed: a clone target must have a host
+	}
+	if ips, lerr := net.LookupIP(host); lerr == nil {
+		for _, ip := range ips {
+			if isBlockedCloneIP(ip) {
+				return nil, fmt.Errorf("codescan: refusing to clone from blocked address %s", ip)
 			}
 		}
 	}
@@ -183,6 +222,7 @@ func Clone(ctx context.Context, rawURL, dstDir string) (*Repo, error) {
 		"-c", "core.hooksPath=/dev/null", // no repo-supplied hooks run
 		"-c", "protocol.ext.allow=never", // block the ext:: command transport
 		"-c", "protocol.file.allow=never", // block file:: / local shortcut abuse
+		"-c", "http.followRedirects=false", // a vetted host must not redirect to a new (unvetted) one
 		"-c", "credential.helper=", // no credential helpers
 		"clone", "--depth", "1", "--single-branch", "--no-tags",
 		"--", rawURL, dstDir, // "--" ends options so the URL can't be read as a flag
