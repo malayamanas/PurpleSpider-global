@@ -1,0 +1,191 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	actool "github.com/Autumn-27/norma/tool"
+	"github.com/malayamanas/PurpleSpider-global/agent"
+)
+
+// P2 authorization-matrix testing: the authz_probe worker tool sends ONE request
+// as each configured role AND unauthenticated, through the task's egress proxy
+// (so scope rules are enforced and the traffic is recorded), and returns a
+// per-role table of status / length / body snippet. The authz-matrix skill drives
+// endpoint selection and interprets the diffs (a low/unauth role getting 2xx where
+// only a higher role should = broken access control / IDOR).
+
+const (
+	authzProbeTimeout     = 20 * time.Second
+	authzProbeSnippetSize = 2048
+	authzProbeMaxBody     = 1 << 20 // cap the body we read per probe
+)
+
+// authzProbeResult is one role's probe outcome.
+type authzProbeResult struct {
+	Role    string `json:"role"`    // "(unauthenticated)" for the no-auth probe
+	Status  int    `json:"status"`  // HTTP status, 0 on transport error
+	Length  int64  `json:"length"`  // response body length (bytes read, capped)
+	Snippet string `json:"snippet"` // first authzProbeSnippetSize bytes of the body
+	Error   string `json:"error,omitempty"`
+}
+
+func (s *Server) authzProbeTool() actool.CoreTool {
+	return wrTool("authz_probe",
+		"Authorization-matrix probe (broken-access-control / IDOR). Sends ONE HTTP request as EACH role configured on this task AND unauthenticated, routed through the task's egress proxy (scope-enforced, recorded), and returns a per-role table of HTTP status, response length and a body snippet. Compare the rows: a lower-privilege role or the unauthenticated probe returning 2xx / the same body as a higher role is an access-control finding — report it with report_finding, citing the role and the status/body diff. Configure role accounts when creating the task.",
+		objSchema(map[string]any{
+			"url":     strParam("absolute target URL to probe (must be in the task's scope)"),
+			"method":  strParam("HTTP method (default GET)"),
+			"body":    strParam("optional request body"),
+			"headers": map[string]any{"type": "object", "description": "optional extra headers applied to EVERY probe (on top of each role's own headers), e.g. Content-Type", "additionalProperties": map[string]any{"type": "string"}},
+		}, "url"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			ri := agent.RunInfoFrom(ctx)
+			if ri.TaskID == 0 {
+				return actool.Errorf("authz_probe is only available inside a task run"), nil
+			}
+			var a struct {
+				URL     string            `json:"url"`
+				Method  string            `json:"method"`
+				Body    string            `json:"body"`
+				Headers map[string]string `json:"headers"`
+			}
+			_ = json.Unmarshal(in, &a)
+			target := strings.TrimSpace(a.URL)
+			if target == "" {
+				return actool.Errorf("url is required"), nil
+			}
+			if _, err := url.ParseRequestURI(target); err != nil {
+				return actool.Errorf("bad url: " + err.Error()), nil
+			}
+			method := strings.ToUpper(strings.TrimSpace(a.Method))
+			if method == "" {
+				method = "GET"
+			}
+			taskID := strconv.FormatInt(ri.TaskID, 10)
+			accounts, err := s.m.pg.ListTaskRoleAccounts(ri.TaskID)
+			if err != nil {
+				return actool.Errorf("authz_probe: load role accounts: " + err.Error()), nil
+			}
+			if len(accounts) == 0 {
+				return actool.Errorf("authz_probe: no role accounts are configured for this task (add them when creating the task)"), nil
+			}
+
+			client := s.authzProbeClient(taskID)
+			results := []authzProbeResult{s.authzOneProbe(ctx, client, method, target, a.Body, a.Headers, "(unauthenticated)", nil)}
+			for _, acct := range accounts {
+				label := acct.Role
+				if label == "" {
+					label = acct.Username
+				}
+				results = append(results, s.authzOneProbe(ctx, client, method, target, a.Body, a.Headers, label, acct.Headers))
+			}
+			out, _ := json.MarshalIndent(map[string]any{"method": method, "url": target, "probes": results}, "", "  ")
+			return actool.Text(string(out)), nil
+		})
+}
+
+// authzOneProbe performs one request as a role (roleHeaders) + the shared extra
+// headers, following no redirects (so a 302 is visible, not swallowed).
+func (s *Server) authzOneProbe(ctx context.Context, client *http.Client, method, target, body string, extra map[string]string, role string, roleHeaders map[string]string) authzProbeResult {
+	res := authzProbeResult{Role: role}
+	var rdr io.Reader
+	if body != "" {
+		rdr = strings.NewReader(body)
+	}
+	cctx, cancel := context.WithTimeout(ctx, authzProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, method, target, rdr)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	for k, v := range roleHeaders {
+		req.Header.Set(k, v)
+	}
+	for k, v := range extra { // shared extras win (e.g. a Content-Type the agent sets)
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, authzProbeMaxBody))
+	res.Status = resp.StatusCode
+	res.Length = int64(len(b))
+	if len(b) > authzProbeSnippetSize {
+		b = b[:authzProbeSnippetSize]
+	}
+	res.Snippet = string(b)
+	return res
+}
+
+// authzProbeClient builds an HTTP client routed through the task's egress proxy
+// (the per-task scope proxy when enforcement is on, else the recording/global
+// proxy), trusting the MITM CA, and following no redirects.
+func (s *Server) authzProbeClient(taskID string) *http.Client {
+	proxyURL, caFile := s.taskEgressProxy(taskID)
+	tr := &http.Transport{DisableKeepAlives: true}
+	if proxyURL != "" {
+		if pu, err := url.Parse(proxyURL); err == nil {
+			tr.Proxy = http.ProxyURL(pu)
+		}
+	}
+	if caFile != "" {
+		if pem, err := os.ReadFile(caFile); err == nil {
+			pool := x509.NewCertPool()
+			if pool.AppendCertsFromPEM(pem) {
+				tr.TLSClientConfig = &tls.Config{RootCAs: pool}
+			}
+		}
+	}
+	return &http.Client{
+		Transport:     tr,
+		Timeout:       authzProbeTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// taskEgressProxy returns the proxy URL + CA path the task's egress uses: the
+// per-task scope proxy when one is running (scope-enforced + chained to the
+// recording proxy), otherwise the recording/global proxy, or "" for direct.
+func (s *Server) taskEgressProxy(taskID string) (proxyURL, caFile string) {
+	s.taskAgentMu.Lock()
+	sp := s.taskProxies[taskID]
+	s.taskAgentMu.Unlock()
+	if sp != nil {
+		if u := sp.ProxyURL(); u != "" {
+			return u, s.m.ProxyCACert()
+		}
+	}
+	if addr := s.m.ProxyAddr(); addr != "" {
+		return "http://" + addr, s.m.ProxyCACert()
+	}
+	return "", ""
+}
+
+// authzTools are the P2 authorization-matrix worker tools.
+func (s *Server) authzTools() []actool.CoreTool {
+	return []actool.CoreTool{s.authzProbeTool()}
+}
+
+// seedAuthzTools seeds the authz tools into the tools table, default-bound to the
+// worker agent (first-insert only, like the other host-tool seeds).
+func (s *Server) seedAuthzTools() {
+	workerAgents, _ := json.Marshal([]string{"worker"})
+	for _, t := range s.authzTools() {
+		schema, _ := json.Marshal(t.InputSchema())
+		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, workerAgents)
+	}
+}

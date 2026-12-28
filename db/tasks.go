@@ -162,6 +162,8 @@ type TaskCreateOptions struct {
 	InterceptRules []TaskInterceptRuleInput
 	// RepoSpec is the optional grey-box source: a local path or git URL (P1).
 	RepoSpec string
+	// RoleAccounts are per-task role accounts for authorization-matrix testing (P2).
+	RoleAccounts []TaskRoleAccountInput
 }
 
 // CreateTaskWithOptions creates an exploration, task, direct source relations,
@@ -247,6 +249,9 @@ RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, descripti
 		return nil, err
 	}
 	if err := insertTaskInterceptRules(tx, t.ID, opts.InterceptRules); err != nil {
+		return nil, err
+	}
+	if err := insertTaskRoleAccounts(tx, t.ID, opts.RoleAccounts); err != nil {
 		return nil, err
 	}
 	if len(opts.LLMProfileIDs) == 0 {
