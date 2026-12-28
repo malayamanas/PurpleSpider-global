@@ -22,10 +22,10 @@ func TestSandboxName(t *testing.T) {
 	}
 }
 
-func TestNetworkCreateArgsDisablesMasquerade(t *testing.T) {
+func TestNetworkCreateArgsIsInternal(t *testing.T) {
 	args := strings.Join(networkCreateArgs("ps-sbx-7"), " ")
-	if !strings.Contains(args, "com.docker.network.bridge.enable_ip_masquerade=false") {
-		t.Errorf("network must disable ip masquerade (no direct egress): %s", args)
+	if !strings.Contains(args, "--internal") {
+		t.Errorf("network must be --internal (no external egress at all): %s", args)
 	}
 	if !strings.Contains(args, "--driver bridge") {
 		t.Errorf("expected bridge driver: %s", args)
@@ -38,12 +38,13 @@ func TestRunArgs(t *testing.T) {
 		ProxyEnv: map[string]string{"HTTPS_PROXY": "http://gw:3128"},
 		MemLimit: "2g", CPUs: "2",
 	}
-	args := strings.Join(runArgs(o, "ps-sbx-7", "ps-sbx-7"), " ")
+	args := strings.Join(runArgs(o, "ps-sbx-7", "ps-sbx-7", "1000:1000"), " ")
 	for _, want := range []string{
 		"run -d",
 		"--network ps-sbx-7",
 		"--security-opt no-new-privileges",
 		"--cap-drop ALL",
+		"--user 1000:1000",
 		"-v /home/u/work:/work",
 		"-w /work",
 		"--memory 2g",
@@ -87,19 +88,18 @@ func TestSandboxLifecycleIntegration(t *testing.T) {
 	defer sb.Close(ctx)
 
 	// The bind mount makes the host file visible in the container.
-	out, code, err := sb.Exec(ctx, "cat /work/marker.txt", 30*time.Second)
+	out, code, _, err := sb.Exec(ctx, "cat /work/marker.txt", 30*time.Second)
 	if err != nil || code != 0 || !strings.Contains(out, "hello-sandbox") {
 		t.Errorf("mounted file not visible: out=%q code=%d err=%v", out, code, err)
 	}
 
 	// Exit codes propagate.
-	if _, code, _ := sb.Exec(ctx, "exit 7", 30*time.Second); code != 7 {
+	if _, code, _, _ := sb.Exec(ctx, "exit 7", 30*time.Second); code != 7 {
 		t.Errorf("exit code not propagated: got %d, want 7", code)
 	}
 
-	// SECURITY PROPERTY: no direct internet (masquerade disabled) — a raw outbound
-	// connection must fail.
-	out, code, err = sb.Exec(ctx, "wget -T 5 -q -O- http://1.1.1.1/ >/dev/null 2>&1; echo rc=$?", 30*time.Second)
+	// SECURITY PROPERTY: --internal network — a raw outbound connection must fail.
+	out, _, _, err = sb.Exec(ctx, "wget -T 5 -q -O- http://1.1.1.1/ >/dev/null 2>&1; echo rc=$?", 30*time.Second)
 	if err != nil {
 		t.Fatalf("exec: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestSandboxLifecycleIntegration(t *testing.T) {
 
 	sb.Close(ctx)
 	// After Close the container is gone.
-	if _, _, err := sb.Exec(ctx, "true", 10*time.Second); err == nil {
+	if _, _, _, err := sb.Exec(ctx, "true", 10*time.Second); err == nil {
 		t.Error("exec after Close should fail (container removed)")
 	}
 }

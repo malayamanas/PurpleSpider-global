@@ -17,8 +17,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -70,13 +72,18 @@ func sandboxName(taskID string) string {
 	return b.String()
 }
 
-// networkCreateArgs builds the args for the per-task bridge network: IP masquerade
-// is disabled so the container has no NAT route off-box (no direct internet).
+// networkCreateArgs builds the args for the per-task bridge network. It is
+// --internal: Docker drops ALL traffic leaving the bridge, so the container has no
+// route to the internet, the docker host/gateway's other services, the LAN, or
+// external DNS. The only reachable peers are other containers on this same
+// network — which is how the per-task egress path is provided (a proxy sidecar on
+// this network; see the step-3 wiring). A no-masquerade bridge is NOT used: it
+// still leaves the gateway/host and LAN reachable.
 func networkCreateArgs(name string) []string {
 	return []string{
 		"network", "create",
 		"--driver", "bridge",
-		"-o", "com.docker.network.bridge.enable_ip_masquerade=false",
+		"--internal",
 		name,
 	}
 }
@@ -84,13 +91,14 @@ func networkCreateArgs(name string) []string {
 // runArgs builds the `docker run` args for the task container. It is pure so the
 // construction (mounts, network, proxy env, no-new-privileges, keep-alive) can be
 // asserted without invoking docker.
-func runArgs(o Options, network, name string) []string {
+func runArgs(o Options, network, name, user string) []string {
 	args := []string{
 		"run", "-d",
 		"--name", name,
 		"--network", network,
 		"--security-opt", "no-new-privileges",
 		"--cap-drop", "ALL",
+		"--user", user, // non-root, matching the host workdir owner (never uid 0)
 		"-v", o.HostDir + ":" + o.WorkDir,
 		"-w", o.WorkDir,
 	}
@@ -126,6 +134,10 @@ func Start(ctx context.Context, o Options) (*Sandbox, error) {
 	if !DockerAvailable(ctx) {
 		return nil, ErrDockerUnavailable
 	}
+	user, err := hostOwnerUserSpec(o.HostDir)
+	if err != nil {
+		return nil, err // includes refusal to run as root (uid 0)
+	}
 	name := sandboxName(o.TaskID)
 	// Clear any stale leftovers from a previous run/crash before (re)creating.
 	removeSandbox(ctx, name)
@@ -134,7 +146,7 @@ func Start(ctx context.Context, o Options) (*Sandbox, error) {
 		return nil, fmt.Errorf("sandbox: create network: %w: %s", err, out)
 	}
 	sb := &Sandbox{TaskID: o.TaskID, Network: name}
-	out, err := runDocker(ctx, runArgs(o, name, name)...)
+	out, err := runDocker(ctx, runArgs(o, name, name, user)...)
 	if err != nil {
 		removeSandbox(ctx, name)
 		return nil, fmt.Errorf("sandbox: run container: %w: %s", err, out)
@@ -143,33 +155,89 @@ func Start(ctx context.Context, o Options) (*Sandbox, error) {
 	return sb, nil
 }
 
+// maxExecOutput caps the combined stdout+stderr Exec buffers in the host process,
+// so a command emitting unbounded output cannot exhaust server memory.
+const maxExecOutput = 1 << 20 // 1 MiB
+
+// hostOwnerUserSpec returns "uid:gid" of the host directory's owner, so the
+// container runs as that unprivileged user against the writable bind mount. It
+// refuses uid 0 (never run the sandbox as root).
+func hostOwnerUserSpec(hostDir string) (string, error) {
+	fi, err := os.Stat(hostDir)
+	if err != nil {
+		return "", fmt.Errorf("sandbox: stat workdir: %w", err)
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return "", errors.New("sandbox: cannot determine workdir owner uid/gid")
+	}
+	if st.Uid == 0 {
+		return "", errors.New("sandbox: refusing to run as root (workdir is owned by uid 0)")
+	}
+	return fmt.Sprintf("%d:%d", st.Uid, st.Gid), nil
+}
+
 // Exec runs one shell command inside the sandbox container and returns combined
-// output and the exit code. A non-zero exit is not a Go error (the command ran);
-// err is set only when the exec itself could not be performed.
-func (s *Sandbox) Exec(ctx context.Context, command string, timeout time.Duration) (string, int, error) {
+// output (capped) and the exit code. A non-zero exit is not a Go error (the
+// command ran); err is set only when the exec itself could not be performed. The
+// command is wrapped with an in-container `timeout -k 5 <secs>` so the work is
+// actually killed inside the container on expiry, not merely detached from the
+// docker client.
+func (s *Sandbox) Exec(ctx context.Context, command string, timeout time.Duration) (string, int, bool, error) {
 	if s == nil || s.ContainerID == "" {
-		return "", -1, errors.New("sandbox: no container")
+		return "", -1, false, errors.New("sandbox: no container")
 	}
 	if timeout <= 0 {
 		timeout = 120 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	secs := int(timeout.Seconds())
+	if secs < 1 {
+		secs = 1
+	}
+	// Give the docker client a little longer than the in-container timeout so the
+	// kill happens inside the container rather than by cancelling the client.
+	ctx, cancel := context.WithTimeout(ctx, timeout+10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, DockerPath, "exec", s.ContainerID, "sh", "-c", command)
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
+	cmd := exec.CommandContext(ctx, DockerPath, "exec", s.ContainerID,
+		"timeout", "-k", "5", fmt.Sprintf("%d", secs), "sh", "-c", command)
+	buf := &cappedBuffer{max: maxExecOutput}
+	cmd.Stdout = buf
+	cmd.Stderr = buf
 	err := cmd.Run()
 	out := buf.String()
 	if err == nil {
-		return out, 0, nil
+		return out, 0, buf.truncated, nil
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return out, ee.ExitCode(), nil
+		return out, ee.ExitCode(), buf.truncated, nil
 	}
-	return out, -1, err
+	return out, -1, buf.truncated, err
 }
+
+// cappedBuffer keeps at most max bytes and discards the rest, recording that it
+// truncated.
+type cappedBuffer struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); room > 0 {
+		if len(p) > room {
+			c.buf.Write(p[:room])
+			c.truncated = true
+		} else {
+			c.buf.Write(p)
+		}
+	} else if len(p) > 0 {
+		c.truncated = true
+	}
+	return len(p), nil // always report full consumption so the command keeps running
+}
+
+func (c *cappedBuffer) String() string { return c.buf.String() }
 
 // Close tears down the container and network and marks the sandbox unusable, so a
 // later Exec returns a clear "no container" error rather than a docker CLI failure.
