@@ -3658,19 +3658,20 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed = true
+		// Traffic capture determines the egress upstream (m.ProxyAddr), so a reused
+		// per-task scope proxy's captured upstream is now stale — rebuild from scratch.
+		s.evictAllTaskRuntime()
 	}
 	if req.EgressScopeEnforce != nil {
 		if err := s.m.SetEgressScopeEnforced(*req.EgressScopeEnforce); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		// The per-task egress wiring is applied when the agent bundle is built, so evict
-		// all cached bundles AND close+clear the per-task proxies now, so the next run
-		// rebuilds under the new setting. Done directly rather than relying on the
-		// `changed`→applyLLM path, which only rebuilds when the LLM is configured — a
-		// security toggle must not depend on that.
-		s.invalidateTaskAgents()
-		s.resetTaskProxies()
+		// Evict bundles AND per-task proxies atomically so the next run rebuilds under the
+		// new setting. Done directly rather than relying on the `changed`→applyLLM path,
+		// which only rebuilds when the LLM is configured — a security toggle must not
+		// depend on that.
+		s.evictAllTaskRuntime()
 	}
 	if req.GlobalProxy != nil {
 		// Validation failure (bad scheme/host) is a client error, not a 500.
@@ -3679,6 +3680,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changed = true // capture-off egress is baked into agents at build time → rebuild
+		// The global proxy is the egress upstream when capture is off; evict so reused
+		// scope proxies pick up the new (or absent) upstream instead of a stale one.
+		s.evictAllTaskRuntime()
 	}
 	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.WebSearchProxy != nil {
 		// Fill unspecified fields from current state so a partial PUT doesn't reset them.

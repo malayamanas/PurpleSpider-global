@@ -262,6 +262,24 @@ single enforcement point.
 - *Not addressed (noted as future hardening):* a per-task random proxy credential (so a
   recycled loopback port cannot serve another task) — low risk on loopback, deferred.
 
+**Security hardening round 4 (automated review, addressed before merge):**
+- *Stale upstream on a reused proxy (HIGH, self-introduced in round 3):* because a per-task
+  proxy now outlives bundle rebuilds, a later GlobalProxy / TrafficCapture change left it
+  chained to the OLD upstream. Fixed: those two settings handlers now call
+  `evictAllTaskRuntime()` so reused proxies are torn down and rebuilt against the current
+  upstream (the gate was already live; only the captured upstream was stale).
+- *Non-atomic eviction race (MEDIUM, self-introduced in round 3):* the egress toggle reset
+  bundles and proxies in two separate locked sections, so `agentsForTask` could observe a
+  half-reset state. Replaced with `evictAllTaskRuntime()`, which swaps both maps under one
+  `taskAgentMu` critical section and closes the old proxies after unlocking.
+- *Plain-HTTP recording through the CONNECT tunnel (MEDIUM) — DEFERRED, audit not
+  enforcement:* round 3 pins plain-HTTP by CONNECT-tunneling to the verified IP through the
+  recording proxy; whether the cleartext HTTP inside is still recorded depends on the
+  recorder parsing tunnels. Scope ENFORCEMENT is unaffected (the IP is pinned); this is an
+  audit-completeness question. Verifying/closing it needs an integration test against the
+  real `traffic.Traffic` proxy (and possibly a recorder change) — tracked as a follow-up,
+  not a merge blocker.
+
 **Honest limitation (the boundary of steps 1+2, surfaced in the UI):** this is
 proxy-env enforcement — defense-in-depth, **not** a hard sandbox. A tool that ignores the
 proxy env, or the built-in browser MCP (which uses the shared proxy, not the per-task one),

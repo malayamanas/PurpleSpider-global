@@ -551,21 +551,27 @@ func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 // config change). It deliberately does NOT touch taskProxies: a per-task egress proxy
 // outlives bundle rebuilds (its gate is live, so it keeps enforcing current rules), so an
 // unrelated rebuild never tears down a running task's egress. Proxies are closed only
-// when the task is forgotten (forgetTaskAgents) or enforcement is toggled (resetTaskProxies).
+// when the task is forgotten (forgetTaskAgents) or the egress upstream/enforcement setting
+// changes (evictAllTaskRuntime).
 func (s *Server) invalidateTaskAgents() {
 	s.taskAgentMu.Lock()
 	s.taskAgents = map[string]*taskAgentBundle{}
 	s.taskAgentMu.Unlock()
 }
 
-// resetTaskProxies closes and clears every per-task egress proxy. Called when the egress
-// enforcement setting is toggled, so the next run rebuilds under the new state.
-func (s *Server) resetTaskProxies() {
+// evictAllTaskRuntime atomically drops all cached bundles AND all per-task proxies in a
+// single critical section (so agentsForTask can never observe a half-reset state), then
+// closes the old proxies after unlocking. Used when the egress *upstream* or the
+// enforcement setting changes (GlobalProxy / TrafficCapture / egress toggle) — anything
+// that invalidates a proxy's captured upstream — so the next run rebuilds from scratch.
+// (A plain LLM-config rebuild uses invalidateTaskAgents, which leaves proxies alone.)
+func (s *Server) evictAllTaskRuntime() {
 	s.taskAgentMu.Lock()
-	old := s.taskProxies
+	oldProxies := s.taskProxies
+	s.taskAgents = map[string]*taskAgentBundle{}
 	s.taskProxies = map[string]*sandbox.AllowlistProxy{}
 	s.taskAgentMu.Unlock()
-	for _, sp := range old {
+	for _, sp := range oldProxies {
 		if sp != nil {
 			_ = sp.Close()
 		}
