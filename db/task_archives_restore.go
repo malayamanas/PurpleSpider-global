@@ -275,6 +275,12 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	if err := restoreFindingTrafficTx(tx, snapshot); err != nil {
 		return nil, fmt.Errorf("restore finding traffic: %w", err)
 	}
+	// P5 chain membership. Findings restore with their archived ids (traffic bindings
+	// rely on this), and the snapshot captured only this task's chain members, so both
+	// chain_finding_id and member_finding_id now exist.
+	if err := restoreChainMembersTx(tx, snapshot); err != nil {
+		return nil, fmt.Errorf("restore finding_chain_members: %w", err)
+	}
 	if streamedLLMRecords != "" {
 		count, err := insertArchiveJSONSequenceRows(tx, "llm_records", llmRecords)
 		if err != nil {

@@ -19,6 +19,7 @@ import type {
   Audit,
   BatchCategoryItem,
   BatchControlItem,
+  ChainMemberInput,
   ChatAttachment,
   CommandRecord,
   Company,
@@ -698,6 +699,17 @@ export const api = {
   ) => patch<Finding>(`/exploration/findings/${id}`, fields),
   // 删除漏洞:移除 findings 记录 + 来源探索节点(从发现列表/任务发现 Tab/探索图一并消失)。
   deleteFinding: (id: string) => del<{ deleted: boolean; id: number }>(`/exploration/findings/${id}`),
+  // P5 漏洞链:用已有发现(>=2)组合一条链;返回新建的链发现(含有序成员)。
+  createChain: (input: {
+    name: string;
+    severity: Severity;
+    summary?: string;
+    poc?: string;
+    members: ChainMemberInput[];
+  }) => post<Finding>("/exploration/findings/chain", input),
+  // 替换某条链的成员(链构建器编辑用);返回更新后的链发现。
+  setChainMembers: (id: string, members: ChainMemberInput[]) =>
+    put<Finding>(`/exploration/findings/${id}/chain-members`, { members }),
   findingRetests: (id: string) =>
     get<{ retests: FindingRetest[] }>(`/exploration/findings/${encodeURIComponent(id)}/retests`).then((r) =>
       arr(r.retests),

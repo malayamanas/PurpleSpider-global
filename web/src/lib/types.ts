@@ -519,6 +519,35 @@ export interface Finding {
   inherited?: boolean;
   assets?: FindingAsset[];
   ts: string;
+  // P5 漏洞链:kind='chain' 时本发现是攻击链;chain_members 仅详情接口返回(有序成员);
+  // chain_of 为本发现所属的链(成员视角)。
+  kind?: "single" | "chain";
+  chain_members?: ChainMember[];
+  chain_of?: ChainRef[];
+}
+
+// ChainMember 是链中一个有序成员(已带展示字段)。
+export interface ChainMember {
+  finding_id: string;
+  position: number;
+  note?: string;
+  name?: string;
+  vulnclass: string;
+  severity: Severity;
+  validation: FindingValidation;
+}
+
+// ChainRef 指向本发现所属的某条链。
+export interface ChainRef {
+  finding_id: string;
+  name?: string;
+  severity: Severity;
+}
+
+// ChainMemberInput 是创建/编辑链时提交的成员(顺序即为数组顺序)。
+export interface ChainMemberInput {
+  finding_id: string;
+  note?: string;
 }
 
 // FindingsPage 是发现列表的服务端分页响应。

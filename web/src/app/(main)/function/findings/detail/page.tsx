@@ -5,10 +5,11 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { ArrowLeftIcon, ArrowUpRightIcon, BotIcon, ShieldAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowUpRightIcon, BotIcon, LinkIcon, ShieldAlertIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { ChainBuilder } from "@/components/chain-builder";
 import { CopyButton } from "@/components/copy-button";
 import { FindingRetestPanel } from "@/components/finding-retest-panel";
 import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
@@ -66,8 +67,13 @@ function FindingDetailInner() {
   const [loaded, setLoaded] = React.useState(false);
   const [tab, setTab] = React.useState("overview");
   const t = useTranslations("findings");
+  const tc = useTranslations("chains");
   const tStatus = useTranslations("status");
   const [copyingPrompt, setCopyingPrompt] = React.useState(false);
+  // P5 chain builder: open + mode ("edit" this chain's members, or "create" a chain
+  // starting from this finding). Only for findings attached to a task.
+  const [chainOpen, setChainOpen] = React.useState(false);
+  const [chainMode, setChainMode] = React.useState<"create" | "edit">("create");
 
   // copyForAgent fetches the server-rendered remediation prompt for this finding
   // and copies it to the clipboard — the "Copy for Agent" hand-off (P4). Fetched
@@ -173,20 +179,40 @@ function FindingDetailInner() {
           <StatusBadge domain="severity" value={finding.severity} dot />
           <StatusBadge domain="finding" value={finding.status} dot />
           <StatusBadge domain="validation" value={finding.validation ?? "unverified"} dot />
+          {finding.kind === "chain" && (
+            <Badge variant="secondary" className="gap-1">
+              <LinkIcon className="size-3" /> {tc("badge")}
+            </Badge>
+          )}
           {finding.inherited && finding.source_task_id && (
             <Badge variant="outline">{t("detail.sourceTask", { id: finding.source_task_id })}</Badge>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            disabled={copyingPrompt}
-            onClick={copyForAgent}
-            title={t("detail.copyForAgentHint")}
-          >
-            <BotIcon /> {t("detail.copyForAgent")}
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            {finding.task_id && !finding.inherited && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setChainMode(finding.kind === "chain" ? "edit" : "create");
+                  setChainOpen(true);
+                }}
+                title={finding.kind === "chain" ? tc("editMembers") : tc("chainWith")}
+              >
+                <LinkIcon /> {finding.kind === "chain" ? tc("editMembers") : tc("chainWith")}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={copyingPrompt}
+              onClick={copyForAgent}
+              title={t("detail.copyForAgentHint")}
+            >
+              <BotIcon /> {t("detail.copyForAgent")}
+            </Button>
+          </div>
         </div>
         <TabsList>
           <TabsTrigger value="overview">{t("detail.tab.overview")}</TabsTrigger>
@@ -211,6 +237,71 @@ function FindingDetailInner() {
                   </p>
                 </CardContent>
               </Card>
+              {finding.kind === "chain" && (
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <CardTitle className="text-sm">{tc("membersTitle")}</CardTitle>
+                    {finding.task_id && !finding.inherited && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setChainMode("edit");
+                          setChainOpen(true);
+                        }}
+                      >
+                        {tc("editMembers")}
+                      </Button>
+                    )}
+                  </CardHeader>
+                  <CardContent>
+                    {finding.chain_members && finding.chain_members.length > 0 ? (
+                      <ol className="grid gap-2">
+                        {finding.chain_members.map((m, i) => (
+                          <li key={m.finding_id} className="flex items-start gap-2 text-sm">
+                            <span className="mt-0.5 font-mono text-xs text-muted-foreground">{i + 1}.</span>
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                href={`/function/findings/detail?id=${m.finding_id}`}
+                                className="font-medium hover:underline"
+                              >
+                                {m.name || m.vulnclass}
+                              </Link>
+                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <StatusBadge domain="severity" value={m.severity} dot />
+                                <StatusBadge domain="validation" value={m.validation} dot />
+                                {m.note && <span className="truncate">— {m.note}</span>}
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">{tc("noMembers")}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+              {finding.chain_of && finding.chain_of.length > 0 && (
+                <Alert>
+                  <LinkIcon className="size-4" />
+                  <AlertDescription>
+                    {tc("partOf")}{" "}
+                    {finding.chain_of.map((c, i) => (
+                      <React.Fragment key={c.finding_id}>
+                        {i > 0 && ", "}
+                        <Link
+                          href={`/function/findings/detail?id=${c.finding_id}`}
+                          className="font-medium hover:underline"
+                        >
+                          {c.name || `#${c.finding_id}`}
+                        </Link>
+                      </React.Fragment>
+                    ))}
+                  </AlertDescription>
+                </Alert>
+              )}
               <FindingRetestPanel key={id} findingId={id} readOnly={finding.inherited} onCompleted={load} />
               <Card>
                 <CardHeader>
@@ -394,6 +485,27 @@ function FindingDetailInner() {
           <FindingLineageView findingId={finding.id} />
         </TabsContent>
       </div>
+      {finding.task_id && (
+        <ChainBuilder
+          taskId={finding.task_id}
+          open={chainOpen}
+          onOpenChange={setChainOpen}
+          editChain={chainMode === "edit" ? finding : undefined}
+          preselectFindingId={chainMode === "create" ? (finding.finding_id ?? finding.id) : undefined}
+          onSaved={(chain) => {
+            if (chainMode === "edit") load();
+            else
+              toast.success(tc("builder.createdGoto"), {
+                action: {
+                  label: tc("view"),
+                  onClick: () => {
+                    window.location.href = `/function/findings/detail?id=${chain.id}`;
+                  },
+                },
+              });
+          }}
+        />
+      )}
     </Tabs>
   );
 }

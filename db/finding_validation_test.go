@@ -51,6 +51,11 @@ func TestNormalizeArchivedFindingVersionsBackfillsP0Columns(t *testing.T) {
 	if r["replay_evidence"] != "" {
 		t.Errorf("replay_evidence backfill = %v, want empty", r["replay_evidence"])
 	}
+	// P5: a legacy archive without findings.kind must backfill to 'single', or the
+	// NOT NULL column rejects the restore.
+	if r["kind"] != FindingKindSingle {
+		t.Errorf("kind backfill = %v, want single", r["kind"])
+	}
 	// The pre-existing version backfill must still apply.
 	if r["evidence_version"] != float64(0) {
 		t.Errorf("evidence_version backfill = %v, want 0", r["evidence_version"])

@@ -1633,6 +1633,39 @@
     "add": "역할 계정 추가",
     "remove": "삭제"
   },
+  "chains":   {
+    "badge": "체인",
+    "editMembers": "멤버 편집",
+    "chainWith": "체인으로 묶기…",
+    "membersTitle": "체인 멤버",
+    "noMembers": "멤버 없음.",
+    "partOf": "소속 체인:",
+    "view": "보기",
+    "builder": {
+      "createTitle": "취약점 체인 만들기",
+      "editTitle": "체인 멤버 편집",
+      "hint": "이 작업의 발견 2개 이상을 순서대로 하나의 공격 체인으로 구성합니다.",
+      "name": "이름",
+      "namePlaceholder": "예: 오픈 리다이렉트로 계정 탈취",
+      "severity": "심각도",
+      "membersOrdered": "멤버(순서)",
+      "empty": "아래에서 발견을 2개 이상 추가하세요.",
+      "notePlaceholder": "체인에서의 역할(선택)",
+      "addFindings": "이 작업에서 발견 추가",
+      "summary": "요약",
+      "summaryPlaceholder": "각 단계가 어떻게 종단 간 영향으로 구성되는지",
+      "poc": "종단 간 PoC",
+      "pocPlaceholder": "체인 전체의 자체 완결 재현과 성공 단언",
+      "cancel": "취소",
+      "create": "체인 만들기",
+      "save": "멤버 저장",
+      "needTwo": "체인에는 멤버가 최소 2개 필요합니다.",
+      "created": "체인을 만들었습니다.",
+      "updated": "체인 멤버를 업데이트했습니다.",
+      "createdGoto": "체인을 만들었습니다.",
+      "editNote": "이름, 심각도, 요약, PoC는 체인 자체 페이지에서 편집합니다."
+    }
+  },
   "assetInterceptRules": {
     "action": {
       "block": "차단",

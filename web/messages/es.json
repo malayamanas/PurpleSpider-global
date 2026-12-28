@@ -1633,6 +1633,39 @@
     "add": "Añadir cuenta de rol",
     "remove": "Eliminar"
   },
+  "chains":   {
+    "badge": "Cadena",
+    "editMembers": "Editar miembros",
+    "chainWith": "Encadenar con…",
+    "membersTitle": "Miembros de la cadena",
+    "noMembers": "Sin miembros.",
+    "partOf": "Parte de la cadena:",
+    "view": "Ver",
+    "builder": {
+      "createTitle": "Crear cadena de vulnerabilidades",
+      "editTitle": "Editar miembros de la cadena",
+      "hint": "Componga dos o más hallazgos de esta tarea, en orden, en una cadena de ataque.",
+      "name": "Nombre",
+      "namePlaceholder": "p. ej. Redirección abierta a toma de cuenta",
+      "severity": "Severidad",
+      "membersOrdered": "Miembros (en orden)",
+      "empty": "Añada al menos dos hallazgos abajo.",
+      "notePlaceholder": "rol en la cadena (opcional)",
+      "addFindings": "Añadir hallazgos de esta tarea",
+      "summary": "Resumen",
+      "summaryPlaceholder": "Cómo los pasos componen el impacto de extremo a extremo",
+      "poc": "PoC de extremo a extremo",
+      "pocPlaceholder": "Reproducción autónoma de toda la cadena, con una aserción de éxito",
+      "cancel": "Cancelar",
+      "create": "Crear cadena",
+      "save": "Guardar miembros",
+      "needTwo": "Una cadena necesita al menos dos miembros.",
+      "created": "Cadena creada.",
+      "updated": "Miembros de la cadena actualizados.",
+      "createdGoto": "Cadena creada.",
+      "editNote": "El nombre, la severidad, el resumen y la PoC se editan en la página de la propia cadena."
+    }
+  },
   "assetInterceptRules": {
     "action": {
       "block": "Bloquear",

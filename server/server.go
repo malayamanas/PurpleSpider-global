@@ -901,6 +901,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/findings/asset-tree", s.findingAssetTree)
 	mux.HandleFunc("GET /api/exploration/findings/stats", s.findingStats)
 	mux.HandleFunc("GET /api/exploration/findings/export", s.findingsExport)
+	mux.HandleFunc("POST /api/exploration/findings/chain", s.createChain)
+	mux.HandleFunc("PUT /api/exploration/findings/{id}/chain-members", s.setChainMembers)
 	s.registerFindingTraffic(mux)
 	mux.HandleFunc("GET /api/exploration/findings/{id}", s.getFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/lineage", s.findingLineage)
@@ -2234,6 +2236,16 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	assets := s.resolveAssetIDs(f.AssetIDs)
 	dto := findingFromDB(f, assets)
+	// P5: a chain carries its ordered members; any finding carries the chains it is
+	// part of. Detail endpoint only (list stays lean).
+	if f.Kind == db.FindingKindChain {
+		if members, err := s.m.pg.ListChainMembers(f.ID); err == nil {
+			dto.ChainMembers = chainMemberDTOs(members)
+		}
+	}
+	if parents, err := s.m.pg.ChainParentsOf(f.ID); err == nil && len(parents) > 0 {
+		dto.ChainOf = chainRefDTOs(parents)
+	}
 	if contextTaskID := strings.TrimSpace(r.URL.Query().Get("context_task")); contextTaskID != "" {
 		contextTask := s.m.ResolveTask(contextTaskID)
 		if contextTask == nil {

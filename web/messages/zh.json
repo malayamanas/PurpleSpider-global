@@ -1633,6 +1633,39 @@
     "add": "添加角色账户",
     "remove": "删除"
   },
+  "chains":   {
+    "badge": "漏洞链",
+    "editMembers": "编辑成员",
+    "chainWith": "组成链…",
+    "membersTitle": "链成员",
+    "noMembers": "暂无成员。",
+    "partOf": "所属链:",
+    "view": "查看",
+    "builder": {
+      "createTitle": "创建漏洞链",
+      "editTitle": "编辑链成员",
+      "hint": "将本任务的两个及以上发现按顺序组合为一条攻击链。",
+      "name": "名称",
+      "namePlaceholder": "例如:开放重定向导致账户接管",
+      "severity": "严重等级",
+      "membersOrdered": "成员(按顺序)",
+      "empty": "请在下方至少添加两个发现。",
+      "notePlaceholder": "在链中的作用(可选)",
+      "addFindings": "从本任务添加发现",
+      "summary": "摘要",
+      "summaryPlaceholder": "各步骤如何组合成端到端影响",
+      "poc": "端到端 PoC",
+      "pocPlaceholder": "整条链的自包含复现,附成功断言",
+      "cancel": "取消",
+      "create": "创建链",
+      "save": "保存成员",
+      "needTwo": "链至少需要两个成员。",
+      "created": "已创建链。",
+      "updated": "已更新链成员。",
+      "createdGoto": "已创建链。",
+      "editNote": "名称、严重等级、摘要与 PoC 在链自身的页面编辑。"
+    }
+  },
   "assetInterceptRules": {
     "action": {
       "block": "拦截",

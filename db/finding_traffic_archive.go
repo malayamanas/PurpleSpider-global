@@ -92,6 +92,10 @@ func normalizeArchivedFindingVersions(raw json.RawMessage) (json.RawMessage, err
 				row[key] = ""
 			}
 		}
+		// P5 added NOT NULL findings.kind; backfill 'single' for older archives.
+		if row["kind"] == nil {
+			row["kind"] = FindingKindSingle
+		}
 	}
 	return json.Marshal(rows)
 }
