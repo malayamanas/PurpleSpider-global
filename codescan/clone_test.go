@@ -2,6 +2,7 @@ package codescan
 
 import (
 	"context"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,6 +56,32 @@ func TestRedactURLCreds(t *testing.T) {
 		}
 		if strings.Contains(redactURLCreds(c.in, c.raw), "s3cr3t") {
 			t.Errorf("password leaked for %q", c.in)
+		}
+	}
+}
+
+func TestCloneHostAndBlockedIP(t *testing.T) {
+	hosts := map[string]string{
+		"https://github.com/o/r.git":  "github.com",
+		"ssh://git@gitlab.int:22/o/r": "gitlab.int",
+		"git@github.com:o/r.git":      "github.com",
+		"https://169.254.169.254/x":   "169.254.169.254",
+	}
+	for u, want := range hosts {
+		if got := cloneHost(u); got != want {
+			t.Errorf("cloneHost(%q)=%q, want %q", u, got, want)
+		}
+	}
+	blocked := []string{"169.254.169.254", "169.254.0.1", "fe80::1"}
+	for _, s := range blocked {
+		if !isBlockedCloneIP(net.ParseIP(s)) {
+			t.Errorf("isBlockedCloneIP(%s) = false, want true", s)
+		}
+	}
+	allowed := []string{"10.0.0.1", "192.168.1.10", "172.16.0.1", "8.8.8.8"}
+	for _, s := range allowed {
+		if isBlockedCloneIP(net.ParseIP(s)) {
+			t.Errorf("isBlockedCloneIP(%s) = true, want false (private/public are allowed)", s)
 		}
 	}
 }

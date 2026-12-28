@@ -269,6 +269,11 @@ func (r *Repo) ReadFile(rel string, startLine, endLine int) (ReadResult, error) 
 	if startLine > total {
 		startLine = total
 	}
+	// After clamping, an inverted range (end before start) would slice lines[a:b]
+	// with a > b and panic; reject it rather than crash.
+	if endLine < startLine {
+		return ReadResult{}, fmt.Errorf("codescan: end line %d is before start line %d", endLine, startLine)
+	}
 	truncated := false
 	if endLine-startLine+1 > maxReadLines {
 		endLine = startLine + maxReadLines - 1
