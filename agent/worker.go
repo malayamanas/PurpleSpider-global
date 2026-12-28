@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -421,13 +422,18 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	defer cleanup()
 	if sandboxActive {
 		tools = dropToolsByName(tools, "shell_open", "shell_close")
-		// Drop host-executing tools that have no contained implementation (custom
-		// command/script/shell tools; stdio MCP servers) so they cannot bypass the
-		// sandbox. The server computes the set from the tool catalog + MCP transports.
-		if SandboxExcludeHostTools != nil {
-			names, prefixes := SandboxExcludeHostTools(ctx)
-			tools = dropToolsByNameOrPrefix(tools, names, prefixes)
+		// Drop host-executing tools that have no contained implementation (all
+		// operator custom tools; stdio/unknown MCP). FAIL CLOSED: if the denylist
+		// cannot be computed (DB error) or the seam is unset, abort the run rather
+		// than execute uncontained.
+		if SandboxExcludeHostTools == nil {
+			return "", WriteCounts{}, errors.New("sandbox_exec is on but the host-exec denylist is unavailable; refusing to run uncontained")
 		}
+		names, prefixes, err := SandboxExcludeHostTools(ctx)
+		if err != nil {
+			return "", WriteCounts{}, fmt.Errorf("sandbox_exec: cannot compute host-exec denylist, refusing to run uncontained: %w", err)
+		}
+		tools = dropToolsByNameOrPrefix(tools, names, prefixes)
 	}
 
 	// 意图是 worker 的【唯一职责、贯穿整个 run 的不变量】→ 连同启动指令、意图锚定的目标资产

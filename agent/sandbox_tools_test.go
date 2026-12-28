@@ -149,16 +149,20 @@ func TestDropToolsByNameOrPrefix(t *testing.T) {
 				return actool.Text(""), nil
 			}})
 	}
-	tools := []actool.CoreTool{mk("report_finding"), mk("my_cmd_tool"), mk("mcp__browser__open"), mk("mcp__http_srv__q"), mk("Bash")}
-	// Drop the custom exec tool by name and all stdio-browser MCP tools by prefix.
-	got := dropToolsByNameOrPrefix(tools, []string{"my_cmd_tool"}, []string{"mcp__browser__"})
+	tools := []actool.CoreTool{
+		mk("report_finding"), mk("my_cmd_tool"), mk("mcp__browser__open"), mk("mcp__http_srv__q"), mk("Bash"),
+		// capitalised-name drift aliases norma would register for a capitalised
+		// server/key — must be caught case-insensitively.
+		mk("MCP__BROWSER__OPEN"), mk("my_cmd_tool_UPPER"),
+	}
+	got := dropToolsByNameOrPrefix(tools, []string{"my_cmd_tool", "my_cmd_tool_upper"}, []string{"mcp__browser__"})
 	left := map[string]bool{}
 	for _, tl := range got {
 		left[tl.Name()] = true
 	}
-	for _, gone := range []string{"my_cmd_tool", "mcp__browser__open"} {
+	for _, gone := range []string{"my_cmd_tool", "mcp__browser__open", "MCP__BROWSER__OPEN", "my_cmd_tool_UPPER"} {
 		if left[gone] {
-			t.Errorf("%q should have been dropped", gone)
+			t.Errorf("%q should have been dropped (case-insensitive)", gone)
 		}
 	}
 	for _, kept := range []string{"report_finding", "mcp__http_srv__q", "Bash"} {

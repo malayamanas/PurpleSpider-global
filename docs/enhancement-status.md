@@ -354,18 +354,24 @@ happy path is verifiable).
       proxy via host.docker.internal on Docker Desktop/Colima; on Linux same-host
       (host-gateway ≠ loopback) sandbox egress fails CLOSED until a gateway-bound
       proxy or unix-socket relay lands.
-- [x] **Containment completeness (host-exec tool bypass) — CLOSED (by deny)**: in
-      sandbox mode the worker now also drops every host-executing tool with no
-      contained implementation — custom **command/script/shell** tools (exact
-      names) and **stdio**-transport MCP servers (prefix `mcp__<server>__`,
-      including the default stdio `browser` MCP). http custom tools and http/sse MCP
-      (network calls, not host exec) are kept. The server computes the denylist from
-      the tool catalog + MCP transports (`classifyHostExecTools`); the worker drops
-      them after assembly. Capability tradeoff: those tools are simply unavailable
-      while `sandbox_exec` is on (routing them *through* the container is a larger
-      future option, not required for containment). Residual edge: a *deferred*
-      (schema-withheld) stdio MCP tool invoked via the generic execute-extra path is
-      not caught by name/prefix — registered MCP tools (the common case) are.
+- [x] **Containment completeness (host-exec tool bypass) — CLOSED (by deny, allowlist, fail-closed)**:
+      in sandbox mode the worker drops every tool that runs in the host server
+      process rather than the container. ALLOWLIST (not denylist): ALL operator
+      custom tools (command/script/shell exec AND http egress) are dropped — only
+      built-in/system domain tools are kept; every MCP server whose transport is not
+      http/sse (stdio, incl. the default `browser`, and any unknown transport) is
+      dropped. The server computes it from the live catalog (`classifyHostExecTools`,
+      unit-tested); matching is **case-insensitive** so norma's drift aliases of a
+      capitalised name are caught too. **Fail-closed**: if the catalog read errors or
+      the seam is unset, the worker ABORTS the run rather than execute uncontained.
+      Capability tradeoff: those tools are unavailable while `sandbox_exec` is on
+      (routing them *through* the container is a larger future option). **Residual
+      (documented, narrow)**: a *deferred*/schema-withheld custom or stdio-MCP tool
+      invoked via the generic execute-extra path is registered as a deferred name,
+      not an in-list tool, so the post-assembly drop does not remove it; fully
+      airtight closure needs assembly-layer exclusion (not building those tools).
+      This requires an operator to bind a deferred host-exec tool to the worker AND
+      enable sandbox (the default worker binds none).
 - [ ] **Mandatory SSRF-range denial** in the scope proxy's DialGuard (loopback/
       link-local/metadata) even when a scope rule would allow it (review #5).
 - [ ] Per-task **Proxy-Authorization** credential for the scope proxy (defence in
